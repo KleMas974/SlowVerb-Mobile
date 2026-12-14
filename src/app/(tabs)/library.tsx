@@ -42,7 +42,8 @@ export default function Library() {
       <View style={s.head}>
         <Text style={s.h1}>Bibliothèque</Text>
         <View style={{ flexDirection: 'row', gap: 18, alignItems: 'center' }}>
-          <IconButton icon="link" onPress={() => openPrompt('Coller un lien', 'Ajouter', runLinkImport, undefined, 'https://…  (Audius, archive.org, Drive, Dropbox, .mp3)')} />
+          <IconButton icon="desktop-outline" onPress={() => router.push('/pc')} />
+          <IconButton icon="link" onPress={() => openPrompt('Coller un lien', 'Ajouter', runLinkImport, undefined, 'Lien YouTube, Spotify, Deezer, SoundCloud…')} />
           <IconButton icon="musical-notes-outline" onPress={newPlaylist} />
           <ImportButton compact />
         </View>

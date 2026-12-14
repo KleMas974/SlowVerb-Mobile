@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# SlowVerb PC tools (yt-dlp / ffmpeg binaries)
+pc-server/bin/

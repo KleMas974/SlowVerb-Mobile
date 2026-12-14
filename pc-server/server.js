@@ -1,0 +1,449 @@
+// SlowVerb PC — small home server that downloads music for the SlowVerb phone app.
+// The phone sends a link (YouTube, YouTube Music, SoundCloud, Spotify, Deezer,
+// Apple Music…); this PC downloads the audio with yt-dlp, keeps a copy in
+// Documents\SlowVerb-PC, and the phone fetches the MP3 + cover over the home Wi-Fi.
+//
+// Run: node pc-server/server.js   (no npm dependencies)
+const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+
+const PORT = Number(process.env.SV_PORT) || 47800;
+const VERSION = 1;
+const BIN = path.join(__dirname, 'bin');
+const YTDLP = path.join(BIN, 'yt-dlp.exe');
+const FFMPEG = path.join(BIN, 'ffmpeg.exe');
+const DATA = process.env.SV_DATA || path.join(os.homedir(), 'Documents', 'SlowVerb-PC');
+const MUSIC = path.join(DATA, 'music');
+const INDEX = path.join(DATA, 'index.json');
+const MAX_ITEMS = 500;      // per link (big playlists)
+const PARALLEL = 3;         // simultaneous downloads
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+
+fs.mkdirSync(MUSIC, { recursive: true });
+
+// ---------- index of everything already downloaded ----------
+// songs: ytId → { file, art, title, artist, album, duration }
+// keys:  "spotify:<id>" / "deezer:<id>" / "apple:<id>" → ytId (avoid searching twice)
+let index = { songs: {}, keys: {} };
+try { index = { songs: {}, keys: {}, ...JSON.parse(fs.readFileSync(INDEX, 'utf8')) }; } catch {}
+let saveTimer = null;
+function saveIndex() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const tmp = INDEX + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(index));
+    fs.renameSync(tmp, INDEX);
+  }, 300);
+}
+
+// ---------- helpers ----------
+function run(cmd, args, { onLine } = {}) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
+    const out = [];
+    let err = '';
+    let buf = '';
+    p.stdout.on('data', (d) => {
+      out.push(d);
+      if (onLine) {
+        buf += d.toString('utf8');
+        const lines = buf.split(/\r?\n/);
+        buf = lines.pop();
+        lines.forEach(onLine);
+      }
+    });
+    p.stderr.on('data', (d) => (err += d.toString('utf8')));
+    p.on('error', reject);
+    p.on('close', (code) => {
+      if (code === 0) return resolve(Buffer.concat(out).toString('utf8'));
+      const m = (err.match(/ERROR: .*/g) || []).pop() || err.trim().split('\n').pop() || `code ${code}`;
+      reject(new Error(m.replace(/^ERROR:\s*(\[[^\]]+\]\s*)?/, '').slice(0, 300)));
+    });
+  });
+}
+
+const YT_BASE = ['--compat-options', 'no-certifi', '--js-runtimes', 'node:' + process.execPath, '--no-warnings'];
+
+async function getJSON(url) {
+  const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8' } });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+async function getText(url) {
+  const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8' }, redirect: 'follow' });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return { text: await r.text(), url: r.url };
+}
+
+async function finalUrl(url) {
+  const r = await fetch(url, { headers: { 'User-Agent': UA }, redirect: 'follow' });
+  r.body?.cancel?.();
+  return new URL(r.url);
+}
+
+// "Artist - Title (Official Video)" → { artist, title }
+function cleanYouTube(info) {
+  let title = info.track || info.title || 'Sans titre';
+  let artist = info.artist || info.creator || '';
+  if (!info.track) {
+    const m = title.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+    if (m) { artist = artist || m[1]; title = m[2]; }
+    title = title
+      .replace(/\s*[([](official|officiel|clip|lyrics?|paroles|audio|video|vidéo|visualizer|hd|4k|mv)[^)\]]*[)\]]/gi, '')
+      .replace(/\s*\|.*$/, '')
+      .trim() || info.title;
+  }
+  artist = (artist || info.channel || info.uploader || '').replace(/\s*-\s*Topic$/i, '').trim() || 'Artiste inconnu';
+  // yt-dlp gives "A, B, C" for multiple artists: keep the main one like most apps
+  return { title, artist, album: info.album || '' };
+}
+
+// "A, B & C" → artist A, and "(feat. B & C)" added to the title (one artist per song keeps the stats clean)
+function splitArtists(title, artists) {
+  const parts = String(artists || "").split(/\s*(?:,|&|\bfeat\.?|\bft\.?|\bx\b)\s*/i).map((x) => x.trim()).filter(Boolean);
+  if (parts.length <= 1) return { title, artist: artists };
+  const others = parts.slice(1);
+  const hasFeat = /\b(feat|ft|with|avec)\b/i.test(title) || others.every((o) => title.toLowerCase().includes(o.toLowerCase()));
+  return { title: hasFeat ? title : `${title} (feat. ${others.join(" & ")})`, artist: parts[0] };
+}
+
+// ---------- link → list of things to download ----------
+// entry: { key?, url?, search?, meta?: {title, artist, album, duration, art} }
+async function resolveLink(raw) {
+  let url = new URL(raw);
+  let host = url.hostname.replace(/^www\./, '').toLowerCase();
+
+  if (/^(spotify\.link|link\.deezer\.com|deezer\.page\.link)$/.test(host)) {
+    url = await finalUrl(url.toString());
+    host = url.hostname.replace(/^www\./, '').toLowerCase();
+  }
+  if (host === 'open.spotify.com' || host === 'play.spotify.com') return resolveSpotify(url);
+  if (host.endsWith('deezer.com')) return resolveDeezer(url);
+  if (host === 'music.apple.com' || host === 'itunes.apple.com') return resolveApple(url);
+  return resolveYtDlp(url);
+}
+
+async function resolveYtDlp(url) {
+  const host = url.hostname.replace(/^www\./, '');
+  const isYT = /(^|\.)youtube\.com$|youtu\.be$/.test(host);
+  // A video opened from a playlist / radio mix ("watch?v=…&list=RD…") → just that video.
+  const wantList = !isYT || url.pathname === '/playlist' || url.pathname.startsWith('/browse');
+  const args = [...YT_BASE, '-J', '--flat-playlist', '--playlist-items', `1-${MAX_ITEMS}`];
+  if (!wantList) args.push('--no-playlist');
+  const j = JSON.parse(await run(YTDLP, [...args, '--', url.toString()]));
+  if (j._type === 'playlist') {
+    const entries = (j.entries || []).filter((e) => e && (e.url || e.id)).map((e) => ({
+      url: e.url || `https://www.youtube.com/watch?v=${e.id}`,
+      meta: { title: e.title, duration: e.duration },
+    }));
+    return { kind: 'playlist', title: j.title || 'Playlist', entries };
+  }
+  return { kind: 'track', title: j.title, entries: [{ url: j.webpage_url || url.toString(), info: j }] };
+}
+
+// Spotify: the public embed page carries the track list as JSON (no account / API key).
+async function resolveSpotify(url) {
+  const m = url.pathname.match(/(track|album|playlist)\/([A-Za-z0-9]+)/);
+  if (!m) throw new Error('Lien Spotify non reconnu (il faut un titre, un album ou une playlist)');
+  const [, type, id] = m;
+  const { text } = await getText(`https://open.spotify.com/embed/${type}/${id}`);
+  const nd = text.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (!nd) throw new Error('Spotify ne répond pas, réessaie');
+  const e = JSON.parse(nd[1])?.props?.pageProps?.state?.data?.entity;
+  if (!e) throw new Error('Contenu Spotify introuvable (playlist privée ?)');
+  const cover = (e.coverArt?.sources?.sort((a, b) => (b.width || 0) - (a.width || 0))[0]?.url || e.visualIdentity?.image?.[0]?.url)?.replace("00001e02", "0000b273");
+  const artistsOf = (t) => (t.artists?.map((a) => a.name).join(', ') || t.subtitle || '').trim();
+  if (type === 'track') {
+    return {
+      kind: 'track', title: e.name || e.title,
+      entries: [{ key: `spotify:${id}`, meta: { title: e.name || e.title, artist: artistsOf(e), album: '', duration: (e.duration || 0) / 1000, art: cover } }],
+    };
+  }
+  const list = (e.trackList || []).slice(0, MAX_ITEMS);
+  return {
+    kind: type, title: e.name || e.title, cover,
+    entries: list.map((t) => ({
+      key: `spotify:${(t.uri || '').split(':').pop()}`,
+      meta: {
+        title: t.title, artist: t.subtitle || '', album: type === 'album' ? e.name || e.title : '',
+        duration: (t.duration || 0) / 1000, art: type === 'album' ? cover : undefined,
+      },
+    })),
+  };
+}
+
+async function resolveDeezer(url) {
+  const m = url.pathname.match(/(track|album|playlist)\/(\d+)/);
+  if (!m) throw new Error('Lien Deezer non reconnu (il faut un titre, un album ou une playlist)');
+  const [, type, id] = m;
+  const j = await getJSON(`https://api.deezer.com/${type}/${id}`);
+  if (j.error) throw new Error('Contenu Deezer introuvable (playlist privée ?)');
+  const entry = (t, album) => ({
+    key: `deezer:${t.id}`,
+    meta: {
+      title: t.title, artist: t.artist?.name || '', album: album?.title || t.album?.title || '',
+      duration: t.duration, art: album?.cover_xl || t.album?.cover_xl,
+    },
+  });
+  if (type === 'track') return { kind: 'track', title: j.title, entries: [entry(j, j.album)] };
+  let tracks = j.tracks?.data || [];
+  let next = j.tracks?.next;
+  while (next && tracks.length < MAX_ITEMS) {
+    const p = await getJSON(next);
+    tracks = tracks.concat(p.data || []);
+    next = p.next;
+  }
+  return {
+    kind: type, title: j.title, cover: j.cover_xl || j.picture_xl,
+    entries: tracks.slice(0, MAX_ITEMS).map((t) => entry(t, type === 'album' ? j : null)),
+  };
+}
+
+async function resolveApple(url) {
+  const country = url.pathname.split('/')[1] || 'fr';
+  const songId = url.searchParams.get('i') || url.pathname.match(/\/song\/[^/]*\/(\d+)/)?.[1];
+  const albumId = url.pathname.match(/\/album\/[^/]*\/(\d+)/)?.[1];
+  if (url.pathname.includes('/playlist/')) {
+    throw new Error('Les playlists Apple Music ne sont pas lisibles de l\'extérieur : envoie les titres ou les albums un par un');
+  }
+  const art = (r) => r.artworkUrl100?.replace(/\/\d+x\d+bb\./, '/600x600bb.');
+  const entry = (r) => ({
+    key: `apple:${r.trackId}`,
+    meta: { title: r.trackName, artist: r.artistName, album: r.collectionName, duration: (r.trackTimeMillis || 0) / 1000, art: art(r) },
+  });
+  if (songId) {
+    const j = await getJSON(`https://itunes.apple.com/lookup?id=${songId}&country=${country}`);
+    const r = j.results?.find((x) => x.wrapperType === 'track');
+    if (!r) throw new Error('Titre Apple Music introuvable');
+    return { kind: 'track', title: r.trackName, entries: [entry(r)] };
+  }
+  if (albumId) {
+    const j = await getJSON(`https://itunes.apple.com/lookup?id=${albumId}&entity=song&country=${country}`);
+    const al = j.results?.find((x) => x.wrapperType === 'collection');
+    const songs = (j.results || []).filter((x) => x.wrapperType === 'track');
+    if (!songs.length) throw new Error('Album Apple Music introuvable');
+    return { kind: 'album', title: al?.collectionName || songs[0].collectionName, cover: al && art(al), entries: songs.map(entry) };
+  }
+  throw new Error('Lien Apple Music non reconnu');
+}
+
+// Find the song on YouTube Music ("songs" tab = official audio, not clips).
+async function searchYouTubeMusic(meta) {
+  const artist = (meta.artist || '').split(',')[0].trim();
+  const q = `${artist} ${meta.title}`.trim();
+  const out = await run(YTDLP, [...YT_BASE, '-J', '--flat-playlist', '--playlist-items', '1-5',
+    '--', `https://music.youtube.com/search?q=${encodeURIComponent(q)}#songs`]);
+  const j = JSON.parse(out);
+  const hit = (j.entries || []).find((e) => e && e.id);
+  if (!hit) throw new Error(`Introuvable : ${q}`);
+  return hit.id;
+}
+
+// ---------- download one song ----------
+const ytIdOf = (u) => {
+  try {
+    const url = new URL(u);
+    if (url.hostname.endsWith('youtu.be')) return url.pathname.slice(1);
+    if (/youtube\.com$/.test(url.hostname)) return url.searchParams.get('v') || url.pathname.match(/\/(shorts|live)\/([^/?]+)/)?.[2] || null;
+  } catch {}
+  return null;
+};
+
+const safeName = (s) => s.replace(/[^\w.-]+/g, '_').slice(0, 80);
+
+async function downloadSong(entry) {
+  if (entry.key && index.keys[entry.key] && index.songs[index.keys[entry.key]]) return index.songs[index.keys[entry.key]];
+  let ytId = entry.url ? ytIdOf(entry.url) : null;
+  let source = entry.url;
+  if (!source) {
+    ytId = await searchYouTubeMusic(entry.meta);
+    source = `https://music.youtube.com/watch?v=${ytId}`;
+  }
+  const cacheId = ytId || 'x_' + crypto.createHash('sha1').update(source).digest('hex').slice(0, 16);
+  if (index.songs[cacheId] && fs.existsSync(path.join(MUSIC, index.songs[cacheId].file))) {
+    if (entry.key) { index.keys[entry.key] = cacheId; saveIndex(); }
+    return index.songs[cacheId];
+  }
+
+  const base = safeName(cacheId);
+  const printed = await run(YTDLP, [
+    ...YT_BASE, '-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', '0',
+    '--no-playlist', '--embed-metadata', '--write-thumbnail', '--convert-thumbnails', 'jpg',
+    '--ffmpeg-location', FFMPEG, '--no-progress', '-P', MUSIC, '-o', `${base}.%(ext)s`,
+    '--print', 'after_move:%(.{title,track,artist,creator,album,duration,channel,uploader})j',
+    '--', source,
+  ]);
+  const info = JSON.parse(printed.trim().split('\n').pop());
+  const file = `${base}.mp3`;
+  if (!fs.existsSync(path.join(MUSIC, file))) throw new Error('Téléchargement incomplet');
+
+  // Square cover: the given one (Spotify/Deezer/Apple) or the YouTube thumbnail cropped.
+  let art = null;
+  const thumb = path.join(MUSIC, `${base}.jpg`);
+  const square = path.join(MUSIC, `${base}.cover.jpg`);
+  try {
+    let input = fs.existsSync(thumb) ? thumb : null;
+    if (entry.meta?.art) {
+      const r = await fetch(entry.meta.art, { headers: { 'User-Agent': UA } });
+      if (r.ok) { fs.writeFileSync(square, Buffer.from(await r.arrayBuffer())); art = path.basename(square); input = null; }
+    }
+    if (input) {
+      await run(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', '-i', input,
+        '-vf', "crop='min(iw,ih)':'min(iw,ih)',scale=600:600", '-q:v', '3', square]);
+      art = path.basename(square);
+    }
+  } catch (e) { console.warn('cover', e.message); }
+  fs.rmSync(thumb, { force: true });
+
+  const yt = cleanYouTube(info);
+  const m = entry.meta || {};
+  const main = splitArtists(m.artist ? m.title : yt.title, m.artist || yt.artist);
+  const song = {
+    file, art,
+    title: main.title,                           // links from Spotify/Deezer/Apple: trust their names
+    artist: main.artist,
+    album: m.album || yt.album,
+    duration: Math.round(info.duration || m.duration || 0),
+  };
+  index.songs[cacheId] = song;
+  if (entry.key) index.keys[entry.key] = cacheId;
+  saveIndex();
+  return song;
+}
+
+// ---------- jobs ----------
+const jobs = new Map();
+function newJob(url) {
+  const id = crypto.randomBytes(6).toString('hex');
+  const job = { id, url, status: 'resolving', kind: null, title: null, cover: null, items: [], error: null, createdAt: Date.now() };
+  jobs.set(id, job);
+  for (const [k, j] of jobs) if (Date.now() - j.createdAt > 6 * 3600e3) jobs.delete(k);
+  work(job).catch((e) => { job.status = 'error'; job.error = e.message; });
+  return job;
+}
+
+async function work(job) {
+  console.log(`→ ${job.url}`);
+  const r = await resolveLink(job.url);
+  job.kind = r.kind;
+  job.title = r.title;
+  job.cover = r.cover || null;
+  if (!r.entries.length) throw new Error('Aucun son trouvé sur ce lien');
+  job.items = r.entries.map((e, i) => ({
+    n: i, status: 'pending', title: e.meta?.title || e.info?.title || '', artist: e.meta?.artist || '', error: null, song: null, _e: e,
+  }));
+  job.status = 'running';
+  let next = 0;
+  const worker = async () => {
+    while (next < job.items.length) {
+      const it = job.items[next++];
+      it.status = 'downloading';
+      try {
+        it.song = await downloadSong(it._e);
+        it.status = 'done';
+        console.log(`  ✓ ${it.song.artist} — ${it.song.title}`);
+      } catch (e) {
+        it.status = 'error';
+        it.error = e.message;
+        console.log(`  ✗ ${it.title}: ${e.message}`);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, worker));
+  job.status = job.items.some((i) => i.status === 'done') ? 'done' : 'error';
+  if (job.status === 'error') job.error = job.items[0]?.error || 'Échec du téléchargement';
+}
+
+const publicJob = (j) => ({
+  id: j.id, status: j.status, kind: j.kind, title: j.title, error: j.error,
+  cover: j.cover,
+  total: j.items.length,
+  done: j.items.filter((i) => i.status === 'done' || i.status === 'error').length,
+  items: j.items.map((i) => ({
+    n: i.n, status: i.status, title: i.song?.title || i.title, artist: i.song?.artist || i.artist, error: i.error,
+    ...(i.song && {
+      album: i.song.album, duration: i.song.duration,
+      audio: `/files/${encodeURIComponent(i.song.file)}`,
+      art: i.song.art ? `/files/${encodeURIComponent(i.song.art)}` : null,
+      key: i.song.file.replace(/\.mp3$/, ''),
+    }),
+  })),
+});
+
+// ---------- HTTP ----------
+// Only answer devices on the home network.
+const isLocal = (ip) => /^(::1|127\.|::ffff:127\.|10\.|::ffff:10\.|192\.168\.|::ffff:192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::ffff:172\.(1[6-9]|2\d|3[01])\.|fe80:|fd)/i.test(ip || '');
+
+function send(res, code, body, type = 'application/json') {
+  res.writeHead(code, { 'Content-Type': type, 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type' });
+  res.end(type === 'application/json' ? JSON.stringify(body) : body);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let s = '';
+    req.on('data', (d) => { s += d; if (s.length > 1e5) req.destroy(); });
+    req.on('end', () => { try { resolve(JSON.parse(s || '{}')); } catch (e) { reject(e); } });
+    req.on('error', reject);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  if (!isLocal(req.socket.remoteAddress)) return send(res, 403, { error: 'réseau local uniquement' });
+  if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain');
+  const u = new URL(req.url, 'http://x');
+  try {
+    if (u.pathname === '/api/ping') {
+      return send(res, 200, { app: 'slowverb-pc', version: VERSION, name: os.hostname(), songs: Object.keys(index.songs).length });
+    }
+    if (u.pathname === '/api/jobs' && req.method === 'POST') {
+      const { url } = await readBody(req);
+      if (typeof url !== 'string' || !/^https?:\/\/[^\s]+$/i.test(url.trim())) return send(res, 400, { error: 'Lien invalide' });
+      return send(res, 200, publicJob(newJob(url.trim())));
+    }
+    const jm = u.pathname.match(/^\/api\/jobs\/([a-f0-9]+)$/);
+    if (jm) {
+      const j = jobs.get(jm[1]);
+      return j ? send(res, 200, publicJob(j)) : send(res, 404, { error: 'Tâche inconnue (PC redémarré ?)' });
+    }
+    const fm = u.pathname.match(/^\/files\/([^/]+)$/);
+    if (fm) {
+      const name = path.basename(decodeURIComponent(fm[1]));
+      const p = path.join(MUSIC, name);
+      if (!fs.existsSync(p)) return send(res, 404, { error: 'fichier absent' });
+      const size = fs.statSync(p).size;
+      res.writeHead(200, {
+        'Content-Type': name.endsWith('.mp3') ? 'audio/mpeg' : 'image/jpeg',
+        'Content-Length': size, 'Access-Control-Allow-Origin': '*',
+      });
+      return fs.createReadStream(p).pipe(res);
+    }
+    send(res, 404, { error: 'not found' });
+  } catch (e) {
+    send(res, 500, { error: e.message });
+  }
+});
+
+function lanAddresses() {
+  return Object.values(os.networkInterfaces()).flat()
+    .filter((a) => a && a.family === 'IPv4' && !a.internal && isLocal(a.address)).map((a) => a.address);
+}
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log('SlowVerb PC est prêt.');
+  console.log(`Musique gardée dans : ${MUSIC}`);
+  for (const ip of lanAddresses()) console.log(`  Adresse pour l'app : ${ip}:${PORT}`);
+  console.log('Laisse cette fenêtre ouverte (tu peux la réduire).\n');
+});
+
+// Sites change often: keep yt-dlp up to date (at start, then every 12 h).
+const updateYtDlp = () => spawn(YTDLP, ['--compat-options', 'no-certifi', '-U'], { windowsHide: true }).on('error', () => {});
+updateYtDlp();
+setInterval(updateYtDlp, 12 * 3600e3);
+
+module.exports = { resolveLink, downloadSong };

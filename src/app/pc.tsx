@@ -1,0 +1,146 @@
+// "Mon PC": connection to SlowVerb PC (the home computer that downloads links).
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { removePendingLink, setPC, useLibrary } from '../lib/library';
+import { connectPC, findPC, PCInfo } from '../lib/pc';
+import { runPendingLinks, useImportState } from '../ui/useImport';
+import { IconButton } from '../ui/common';
+import { C } from '../ui/theme';
+
+type Status = 'checking' | 'online' | 'offline';
+
+export default function PCScreen() {
+  const insets = useSafeAreaInsets();
+  const lib = useLibrary();
+  const imp = useImportState();
+  const [status, setStatus] = useState<Status>('checking');
+  const [found, setFound] = useState<PCInfo | null>(null);
+  const [manual, setManual] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const pending = lib.pendingLinks ?? [];
+
+  const search = async () => {
+    setStatus('checking');
+    setError(null);
+    const r = await findPC();
+    setFound(r);
+    setStatus(r ? 'online' : 'offline');
+  };
+
+  useEffect(() => {
+    search();
+  }, []);
+
+  const connect = async () => {
+    setStatus('checking');
+    setError(null);
+    try {
+      setFound(await connectPC(manual));
+      setStatus('online');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setStatus('offline');
+    }
+  };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: insets.top + 8 }}>
+      <View style={s.head}>
+        <IconButton icon="chevron-down" size={28} onPress={() => router.back()} />
+        <Text style={s.h1}>Mon PC</Text>
+        <View style={{ width: 28 }} />
+      </View>
+      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 40, gap: 18 }}>
+        <Text style={s.p}>
+          Ton PC télécharge les liens YouTube, Spotify, Deezer, Apple Music, SoundCloud… puis les sons arrivent dans l'app. Une fois
+          ajoutés, ils restent sur ton téléphone et marchent sans internet.
+        </Text>
+
+        <View style={s.card}>
+          <View style={s.row}>
+            {status === 'checking' ? (
+              <ActivityIndicator color={C.accent} />
+            ) : (
+              <Ionicons name={status === 'online' ? 'checkmark-circle' : 'alert-circle'} size={26} color={status === 'online' ? '#4ade80' : C.danger} />
+            )}
+            <View style={{ flex: 1 }}>
+              <Text style={s.title}>
+                {status === 'checking' ? 'Recherche du PC…' : status === 'online' ? `Connecté à ${found?.name}` : 'PC introuvable'}
+              </Text>
+              <Text style={s.sub}>
+                {status === 'online'
+                  ? found?.address
+                  : status === 'offline'
+                    ? 'Le PC doit être allumé avec SlowVerb PC ouvert, et toi sur le même Wi-Fi.'
+                    : lib.pc?.address ?? ''}
+              </Text>
+            </View>
+          </View>
+          <Pressable style={s.btn} onPress={search} disabled={status === 'checking'}>
+            <Text style={s.btnText}>Chercher à nouveau</Text>
+          </Pressable>
+        </View>
+
+        <View style={s.card}>
+          <Text style={s.title}>Adresse à la main</Text>
+          <Text style={s.sub}>Elle s'affiche dans la fenêtre SlowVerb PC (ex. 192.168.1.73:47800).</Text>
+          <TextInput
+            value={manual}
+            onChangeText={setManual}
+            placeholder="192.168.1.…"
+            placeholderTextColor={C.mute}
+            style={s.input}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="numbers-and-punctuation"
+            onSubmitEditing={connect}
+          />
+          {error && <Text style={[s.sub, { color: C.danger }]}>{error}</Text>}
+          <Pressable style={s.btn} onPress={connect} disabled={!manual.trim()}>
+            <Text style={s.btnText}>Se connecter</Text>
+          </Pressable>
+          {lib.pc && (
+            <Pressable onPress={() => (setPC(undefined), setFound(null), setStatus('offline'))}>
+              <Text style={[s.sub, { textAlign: 'center', marginTop: 4 }]}>Oublier ce PC</Text>
+            </Pressable>
+          )}
+        </View>
+
+        <View style={s.card}>
+          <Text style={s.title}>Liens en attente ({pending.length})</Text>
+          <Text style={s.sub}>Collés quand le PC n'était pas joignable : ils se téléchargent tout seuls dès qu'il répond.</Text>
+          {pending.map((u) => (
+            <View key={u} style={s.row}>
+              <Ionicons name="time-outline" size={18} color={C.sub} />
+              <Text style={[s.sub, { flex: 1 }]} numberOfLines={1}>
+                {u}
+              </Text>
+              <IconButton icon="close" size={20} color={C.sub} onPress={() => removePendingLink(u)} />
+            </View>
+          ))}
+          {pending.length > 0 && (
+            <Pressable style={s.btn} onPress={() => runPendingLinks(pending)} disabled={imp.busy || status !== 'online'}>
+              <Text style={s.btnText}>{imp.busy ? 'Téléchargement…' : 'Télécharger maintenant'}</Text>
+            </Pressable>
+          )}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 8 },
+  h1: { color: C.text, fontSize: 18, fontWeight: '800' },
+  p: { color: C.sub, lineHeight: 20 },
+  card: { backgroundColor: C.card, borderRadius: 16, padding: 16, gap: 12, borderWidth: 1, borderColor: C.line },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  title: { color: C.text, fontSize: 16, fontWeight: '700' },
+  sub: { color: C.sub, fontSize: 13, lineHeight: 18 },
+  input: { backgroundColor: C.cardHi, color: C.text, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16 },
+  btn: { backgroundColor: C.cardHi, borderRadius: 22, paddingVertical: 11, alignItems: 'center' },
+  btnText: { color: C.text, fontWeight: '700' },
+});

@@ -2,7 +2,7 @@
   "expo": {
     "name": "SlowVerb",
     "slug": "slowverb-mobile",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -11,7 +11,12 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.slowverb.mobile",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSLocalNetworkUsageDescription": "SlowVerb se connecte à ton PC sur le Wi-Fi de la maison pour récupérer les sons que tu ajoutes par lien.",
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true,
+          "NSAllowsLocalNetworking": true
+        }
       }
     },
     "android": {
@@ -40,7 +45,15 @@
       ],
       "expo-router",
       "expo-image",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
     ],
     "scheme": "slowverb",
     "experiments": {

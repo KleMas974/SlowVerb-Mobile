@@ -116,6 +116,55 @@ async function importWeb(a: Incoming): Promise<Track> {
   return makeTrack(id, a.name, tags, duration, url, art);
 }
 
+/** Save a song downloaded elsewhere (the home PC, or the phone itself) into the app:
+ *  audio + cover go to <documents>/music and /art, so it plays offline for good. */
+export async function saveDownloadedTrack(
+  id: string,
+  audioUrl: string,
+  artUrl: string | null | undefined,
+  meta: { title: string; artist: string; album?: string; duration?: number },
+): Promise<Track> {
+  const base = id.replace(/[^\w-]+/g, '_');
+  let file = audioUrl;
+  let art = artUrl || undefined;
+  if (Platform.OS !== 'web') {
+    const md = musicDir();
+    if (!md.exists) md.create({ intermediates: true });
+    const dest = new File(md, `${base}.mp3`);
+    await File.downloadFileAsync(audioUrl, dest, { idempotent: true });
+    if ((dest.info().size ?? 0) < 1024) {
+      dest.delete();
+      throw new Error('fichier vide');
+    }
+    file = dest.name;
+    art = undefined;
+    if (artUrl) {
+      try {
+        const ad = artDir();
+        if (!ad.exists) ad.create({ intermediates: true });
+        const af = await File.downloadFileAsync(artUrl, new File(ad, `${base}.jpg`), { idempotent: true });
+        art = af.name;
+      } catch {}
+    }
+  }
+  let duration = meta.duration || 0;
+  if (!duration && Platform.OS !== 'web') {
+    try {
+      duration = await getAudioDuration(new File(musicDir(), file).uri);
+    } catch {}
+  }
+  return {
+    id,
+    title: meta.title || 'Sans titre',
+    artist: meta.artist || UNKNOWN_ARTIST,
+    album: meta.album || UNKNOWN_ALBUM,
+    duration,
+    file,
+    art,
+    addedAt: Date.now(),
+  };
+}
+
 export function deleteTrackFiles(t: Track) {
   if (Platform.OS === 'web' || isOnline(t)) return;
   try {

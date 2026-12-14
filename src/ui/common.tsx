@@ -50,7 +50,13 @@ export function ImportToast() {
   if (!st.message && !st.busy) return null;
   return (
     <View style={s.toast} pointerEvents="none">
-      <Text style={s.toastText}>{st.busy ? (st.total === 1 && st.done === 0 ? 'Ajout depuis le lien…' : `Import en cours… ${st.done}/${st.total || '?'}`) : st.message}</Text>
+      <Text style={s.toastText} numberOfLines={3}>{st.busy
+          ? st.label
+            ? st.total > 1
+              ? `${st.done}/${st.total} · ${st.label}`
+              : st.label
+            : `Import en cours… ${st.done}/${st.total || '?'}`
+          : st.message}</Text>
     </View>
   );
 }

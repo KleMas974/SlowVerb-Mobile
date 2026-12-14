@@ -1,30 +1,25 @@
 // "Coller un lien": add music from a pasted URL.
+// - YouTube, Spotify, Deezer, Apple Music, SoundCloud, TikTok… → downloaded by the
+//   home PC (SlowVerb PC), then copied into the app; if the PC can't be reached
+//   the link waits in a list and is fetched as soon as the PC answers again.
 // - audius.co           → the track / playlist (streamed)
 // - archive.org/details → the item's audio files (streamed)
-// - direct audio file, Google Drive, Dropbox, iCloud/WeTransfer direct links → downloaded into the app
-// Streaming-service links (YouTube, Spotify, Deezer, SoundCloud, Apple Music…) are refused:
-// their audio is protected and can't be taken out of their apps.
+// - direct audio file, Google Drive, Dropbox links → downloaded into the app
 import { Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import { remember, resolveAudius } from './audius';
 import { importAssets } from './importer';
-import { addToLibrary, Track } from './library';
+import { addPendingLink, addToLibrary, removePendingLink, Track } from './library';
+import { downloadViaPC, findPC, Progress } from './pc';
 
-export type LinkResult = { added: number; title: string };
+export type LinkResult = { added: number; title: string; queued?: boolean };
 
-const PROTECTED: [RegExp, string][] = [
-  [/(^|\.)youtube\.com$|(^|\.)youtu\.be$|music\.youtube\.com$/, 'YouTube'],
-  [/(^|\.)spotify\.com$|spotify\.link$/, 'Spotify'],
-  [/(^|\.)deezer\.com$|deezer\.page\.link$/, 'Deezer'],
-  [/(^|\.)soundcloud\.com$|on\.soundcloud\.com$/, 'SoundCloud'],
-  [/music\.apple\.com$/, 'Apple Music'],
-  [/(^|\.)tiktok\.com$/, 'TikTok'],
-  [/(^|\.)instagram\.com$/, 'Instagram'],
-];
+// Sites the PC downloads from (yt-dlp, or a YouTube Music match for Spotify / Deezer / Apple).
+const VIA_PC = /(^|\.)(youtube\.com|youtu\.be|spotify\.com|spotify\.link|deezer\.com|deezer\.page\.link|soundcloud\.com|music\.apple\.com|tiktok\.com|instagram\.com|bandcamp\.com|mixcloud\.com|vimeo\.com|dailymotion\.com|twitter\.com|x\.com)$/;
 
 const AUDIO_EXT = /\.(mp3|m4a|aac|wav|flac|ogg|opus|aiff?)$/i;
 
-export async function addFromLink(raw: string): Promise<LinkResult> {
+export async function addFromLink(raw: string, onProgress?: Progress): Promise<LinkResult> {
   let url: URL;
   try {
     url = new URL(/^https?:\/\//i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`);
@@ -33,14 +28,39 @@ export async function addFromLink(raw: string): Promise<LinkResult> {
   }
   const host = url.hostname.replace(/^www\./, '').toLowerCase();
 
-  const blocked = PROTECTED.find(([re]) => re.test(host));
-  if (blocked) {
-    throw new Error(`Les sons ${blocked[1]} sont protégés : l'app ne peut pas les récupérer. Importe le fichier audio à la place.`);
-  }
-
+  if (VIA_PC.test(host)) return viaPC(url.toString(), onProgress);
   if (host === 'audius.co') return fromAudius(url.toString());
   if (host === 'archive.org') return fromArchive(url);
-  return fromDirect(url);
+  return fromDirect(url, onProgress);
+}
+
+async function viaPC(link: string, onProgress?: Progress): Promise<LinkResult> {
+  onProgress?.(0, 0, 'Recherche du PC…');
+  const pc = await findPC();
+  if (!pc) {
+    addPendingLink(link);
+    return { added: 0, title: '', queued: true };
+  }
+  const r = await downloadViaPC(pc, link, onProgress);
+  removePendingLink(link);
+  return r;
+}
+
+/** Retry the links pasted while the PC was away. Returns how many were fetched. */
+export async function retryPendingLinks(pending: string[], onProgress?: Progress): Promise<number> {
+  if (!pending.length) return 0;
+  const pc = await findPC();
+  if (!pc) return 0;
+  let n = 0;
+  for (const link of pending) {
+    try {
+      n += (await downloadViaPC(pc, link, onProgress)).added;
+      removePendingLink(link);
+    } catch (e) {
+      console.warn('pending', link, e);
+    }
+  }
+  return n;
 }
 
 async function fromAudius(url: string): Promise<LinkResult> {
@@ -127,7 +147,7 @@ function nameFrom(url: URL, disposition?: string | null) {
   return AUDIO_EXT.test(last) ? last : `${last || 'son'}.mp3`;
 }
 
-async function fromDirect(url: URL): Promise<LinkResult> {
+async function fromDirect(url: URL, onProgress?: Progress): Promise<LinkResult> {
   const target = directUrl(url);
   if (Platform.OS === 'web') {
     const r = await importAssets([{ uri: target, name: nameFrom(url) }]);
@@ -147,6 +167,8 @@ async function fromDirect(url: URL): Promise<LinkResult> {
   // Google Drive / Dropbox answer with an HTML page when the file isn't shared publicly.
   if (size < 1024 || String.fromCharCode(...head).trimStart().startsWith('<')) {
     file.delete();
+    // A web page, not a file: the PC (yt-dlp) knows thousands of sites, let it try.
+    if (!/drive\.google\.com|dropbox\.com/.test(url.hostname)) return viaPC(url.toString(), onProgress);
     throw new Error('Ce lien ne mène pas à un fichier audio (partage public activé ?)');
   }
   const r = await importAssets([{ uri: file.uri, name: nameFrom(url) }]);

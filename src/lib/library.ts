@@ -35,6 +35,8 @@ type State = {
   playlists: Playlist[];
   liked: string[]; // newest first
   plays: Play[];
+  pc?: { address: string; name: string }; // the home PC that downloads links (SlowVerb PC)
+  pendingLinks?: string[]; // links pasted while the PC was unreachable
 };
 
 const EMPTY: State = { version: 1, tracks: {}, trackOrder: [], playlists: [], liked: [], plays: [] };
@@ -147,6 +149,20 @@ export function removeFromPlaylist(id: string, trackId: string) {
 
 export function deletePlaylist(id: string) {
   set({ ...state, playlists: state.playlists.filter((p) => p.id !== id) });
+}
+
+// ---------- Home PC / pending links ----------
+export function setPC(pc: State['pc']) {
+  set({ ...state, pc });
+}
+
+export function addPendingLink(url: string) {
+  const cur = state.pendingLinks ?? [];
+  if (!cur.includes(url)) set({ ...state, pendingLinks: [...cur, url] });
+}
+
+export function removePendingLink(url: string) {
+  set({ ...state, pendingLinks: (state.pendingLinks ?? []).filter((u) => u !== url) });
 }
 
 // ---------- History ----------

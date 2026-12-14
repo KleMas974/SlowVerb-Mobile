@@ -2,8 +2,8 @@
 import { useSyncExternalStore } from 'react';
 import { pickAndImport } from '../lib/importer';
 
-type ImportState = { busy: boolean; done: number; total: number; message: string | null };
-let st: ImportState = { busy: false, done: 0, total: 0, message: null };
+type ImportState = { busy: boolean; done: number; total: number; message: string | null; label: string | null };
+let st: ImportState = { busy: false, done: 0, total: 0, message: null, label: null };
 const subs = new Set<() => void>();
 const set = (p: Partial<ImportState>) => {
   st = { ...st, ...p };
@@ -12,7 +12,7 @@ const set = (p: Partial<ImportState>) => {
 
 export async function runImport() {
   if (st.busy) return;
-  set({ busy: true, done: 0, total: 0, message: null });
+  set({ busy: true, done: 0, total: 0, message: null, label: null });
   try {
     const r = await pickAndImport((done, total) => set({ done, total }));
     const msg =
@@ -41,15 +41,34 @@ export function useImportState() {
 /** Add music from a pasted link (shares the same busy flag / toast as file import). */
 export async function runLinkImport(url: string) {
   if (st.busy) return;
-  set({ busy: true, done: 0, total: 1, message: null });
+  set({ busy: true, done: 0, total: 1, message: null, label: 'Ajout depuis le lien…' });
   try {
     const { addFromLink } = await import('../lib/links');
-    const r = await addFromLink(url);
-    set({ busy: false, message: `Ajouté : ${r.title}` });
+    const r = await addFromLink(url, (done, total, label) => set({ done, total, label }));
+    set({
+      busy: false,
+      label: null,
+      message: r.queued
+        ? 'PC introuvable : le lien est gardé, il sera téléchargé dès que tu seras sur le Wi-Fi avec le PC allumé'
+        : `Ajouté : ${r.title}`,
+    });
   } catch (e) {
-    set({ busy: false, message: e instanceof Error ? e.message : String(e) });
+    set({ busy: false, label: null, message: e instanceof Error ? e.message : String(e) });
   }
-  setTimeout(() => set({ message: null }), 5000);
+  setTimeout(() => set({ message: null }), 6000);
+}
+
+/** Fetch the links that were waiting for the PC (called at start / when the app comes back). */
+export async function runPendingLinks(pending: string[]) {
+  if (st.busy || !pending.length) return;
+  const { retryPendingLinks } = await import('../lib/links');
+  set({ busy: true, done: 0, total: 0, message: null, label: 'Liens en attente…' });
+  let n = 0;
+  try {
+    n = await retryPendingLinks(pending, (done, total, label) => set({ done, total, label }));
+  } catch {}
+  set({ busy: false, label: null, message: n ? `${n} titre${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} depuis tes liens en attente` : null });
+  if (n) setTimeout(() => set({ message: null }), 5000);
 }
 
 export const looksLikeLink = (s: string) => /^(https?:\/\/|www\.)\S+$/i.test(s.trim()) || /^[\w-]+(\.[\w-]+)+\/\S*$/.test(s.trim());
