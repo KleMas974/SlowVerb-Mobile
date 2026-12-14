@@ -323,3 +323,18 @@ function softClipCurve() {
 }
 
 export const engine = new SlowVerbEngine();
+
+// Dev-only (web): window.postMessage({ svTest: url }) loads + plays a file so
+// the engine can be exercised without the file picker.
+if (__DEV__ && Platform.OS === 'web' && typeof window !== 'undefined') {
+  (window as any).__slowverb = engine;
+  window.addEventListener('message', async (ev: MessageEvent) => {
+    if (!ev.data?.svTest) return;
+    try {
+      await engine.load({ uri: ev.data.svTest, title: 'Test' });
+      await engine.play();
+    } catch (err) {
+      console.error('svTest', err);
+    }
+  });
+}
