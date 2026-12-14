@@ -12,10 +12,10 @@ export type Track = {
   file: string; // native: file name inside <documents>/music ; web: blob/http URL
   art?: string; // native: file name inside <documents>/art ; web: data URL ; online: https URL
   addedAt: number;
-  source?: 'local' | 'audius'; // undefined = local
+  source?: 'local' | 'audius' | 'web'; // undefined = local ; web = streamed from a pasted link
 };
 
-export const isOnline = (t?: Track | null) => t?.source === 'audius';
+export const isOnline = (t?: Track | null) => t?.source === 'audius' || t?.source === 'web';
 
 export type Playlist = {
   id: string;

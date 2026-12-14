@@ -6,6 +6,7 @@ import { router } from 'expo-router';
 import { Collection, createPlaylist, groupBy, resolveCollection, useLibrary } from '../../lib/library';
 import { CollectionCover } from '../../ui/Cover';
 import { openPrompt } from '../../ui/Sheets';
+import { runLinkImport } from '../../ui/useImport';
 import { BOTTOM_SPACE, Chip, EmptyState, IconButton, ImportButton } from '../../ui/common';
 import { C } from '../../ui/theme';
 
@@ -41,6 +42,7 @@ export default function Library() {
       <View style={s.head}>
         <Text style={s.h1}>Bibliothèque</Text>
         <View style={{ flexDirection: 'row', gap: 18, alignItems: 'center' }}>
+          <IconButton icon="link" onPress={() => openPrompt('Coller un lien', 'Ajouter', runLinkImport, undefined, 'https://…  (Audius, archive.org, Drive, Dropbox, .mp3)')} />
           <IconButton icon="musical-notes-outline" onPress={newPlaylist} />
           <ImportButton compact />
         </View>

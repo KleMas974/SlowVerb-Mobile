@@ -11,13 +11,14 @@ import { OnlineTrack, remember, searchAudius, trendingAudius } from '../../lib/a
 import { CollectionCover, TrackCover } from '../../ui/Cover';
 import { TrackRow } from '../../ui/TrackRow';
 import { openTrackMenu } from '../../ui/Sheets';
+import { looksLikeLink, runLinkImport } from '../../ui/useImport';
 import { BOTTOM_SPACE } from '../../ui/common';
 import { C, colorsFor } from '../../ui/theme';
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const open = (id: string) => router.push(`/collection/${encodeURIComponent(id)}`);
 
-type Item = { type: 'header'; label: string } | { type: 'track'; id: string } | { type: 'col'; id: string } | { type: 'online'; index: number };
+type Item = { type: 'header'; label: string } | { type: 'track'; id: string } | { type: 'col'; id: string } | { type: 'online'; index: number } | { type: 'link' };
 
 export default function Search() {
   const lib = useLibrary();
@@ -60,7 +61,7 @@ export default function Search() {
   useEffect(() => {
     const query = q.trim();
     setOnline([]);
-    if (query.length < 2) return setOnlineState('idle');
+    if (query.length < 2 || looksLikeLink(query)) return setOnlineState('idle');
     setOnlineState('loading');
     const ctl = new AbortController();
     const timer = setTimeout(() => {
@@ -83,6 +84,7 @@ export default function Search() {
 
   const allItems = useMemo<Item[]>(() => {
     if (!q.trim()) return [];
+    if (looksLikeLink(q)) return [{ type: 'link' }];
     const out = [...items];
     if (online.length || onlineState !== 'idle') out.push({ type: 'header', label: 'En ligne · gratuit (Audius)' });
     online.forEach((t, i) => out.push({ type: 'online', index: i }));
@@ -122,7 +124,7 @@ export default function Search() {
         <FlatList
           key="results"
           data={allItems}
-          keyExtractor={(it, i) => (it.type === 'header' ? 'h' + it.label : it.type === 'online' ? 'o' + online[it.index]?.id : it.id + i)}
+          keyExtractor={(it, i) => (it.type === 'link' ? 'link' : it.type === 'header' ? 'h' + it.label : it.type === 'online' ? 'o' + online[it.index]?.id : it.id + i)}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: BOTTOM_SPACE }}
           keyboardDismissMode="on-drag"
           ListEmptyComponent={<Text style={s.none}>Aucun résultat pour « {q} ».</Text>}
@@ -135,6 +137,16 @@ export default function Search() {
           }
           renderItem={({ item }) => {
             if (item.type === 'header') return <Text style={s.section}>{item.label}</Text>;
+            if (item.type === 'link')
+              return (
+                <Pressable style={s.linkCard} onPress={() => runLinkImport(q).then(() => setQ(''))}>
+                  <Ionicons name="link" size={22} color={C.bg} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.linkTitle}>Ajouter depuis ce lien</Text>
+                    <Text style={s.linkSub} numberOfLines={1}>{q.trim()}</Text>
+                  </View>
+                </Pressable>
+              );
             if (item.type === 'online') {
               const t = online[item.index];
               return (
@@ -230,6 +242,9 @@ const s = StyleSheet.create({
   input: { flex: 1, paddingVertical: 12, fontSize: 15, color: '#111' },
   section: { color: C.text, fontSize: 18, fontWeight: '800', marginTop: 20, marginBottom: 6 },
   none: { color: C.sub, textAlign: 'center', marginTop: 40 },
+  linkCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.accent, borderRadius: 10, padding: 14, marginTop: 16 },
+  linkTitle: { color: C.bg, fontWeight: '800', fontSize: 15 },
+  linkSub: { color: '#2a1f4a', fontSize: 12, marginTop: 2 },
   hint: { color: C.sub, fontSize: 12, marginTop: -2, marginBottom: 10 },
   cardTitle: { color: C.text, fontSize: 13, fontWeight: '600', marginTop: 8 },
   colRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 7 },

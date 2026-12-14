@@ -37,3 +37,19 @@ export function useImportState() {
     () => st,
   );
 }
+
+/** Add music from a pasted link (shares the same busy flag / toast as file import). */
+export async function runLinkImport(url: string) {
+  if (st.busy) return;
+  set({ busy: true, done: 0, total: 1, message: null });
+  try {
+    const { addFromLink } = await import('../lib/links');
+    const r = await addFromLink(url);
+    set({ busy: false, message: `Ajouté : ${r.title}` });
+  } catch (e) {
+    set({ busy: false, message: e instanceof Error ? e.message : String(e) });
+  }
+  setTimeout(() => set({ message: null }), 5000);
+}
+
+export const looksLikeLink = (s: string) => /^(https?:\/\/|www\.)\S+$/i.test(s.trim()) || /^[\w-]+(\.[\w-]+)+\/\S*$/.test(s.trim());

@@ -60,3 +60,18 @@ export function remember(tracks: OnlineTrack[]) {
   rememberTracks(tracks.map(({ genre: _g, ...t }) => t));
   return tracks.map((t) => t.id);
 }
+
+/** Tracks behind an audius.co link (a track, a playlist or an album). */
+export async function resolveAudius(url: string): Promise<OnlineTrack[]> {
+  const r = await fetch(`${API}/resolve?url=${encodeURIComponent(url)}&app_name=${APP}`);
+  if (!r.ok) throw new Error('Lien Audius introuvable');
+  const json = (await r.json()) as { data?: AudiusTrack | (AudiusTrack & { playlist_name?: string; id: string })[] | { id: string; playlist_name?: string } };
+  const d = json.data as unknown;
+  const one = Array.isArray(d) ? d[0] : d;
+  if (!one || typeof one !== 'object') throw new Error('Lien Audius introuvable');
+  if ('playlist_name' in (one as object)) return get(`/playlists/${(one as { id: string }).id}/tracks?`);
+  const t = one as AudiusTrack;
+  if (t.duration > MAX_SECONDS) throw new Error('Ce son dure plus de 12 min (mix) : trop long pour l\'app');
+  if (!playable(t)) throw new Error('Ce son Audius n\'est pas disponible en écoute libre');
+  return [toTrack(t)];
+}

@@ -50,7 +50,7 @@ export function ImportToast() {
   if (!st.message && !st.busy) return null;
   return (
     <View style={s.toast} pointerEvents="none">
-      <Text style={s.toastText}>{st.busy ? `Import en cours… ${st.done}/${st.total || '?'}` : st.message}</Text>
+      <Text style={s.toastText}>{st.busy ? (st.total === 1 && st.done === 0 ? 'Ajout depuis le lien…' : `Import en cours… ${st.done}/${st.total || '?'}`) : st.message}</Text>
     </View>
   );
 }
@@ -73,8 +73,8 @@ const s = StyleSheet.create({
   chipText: { color: C.text, fontSize: 13, fontWeight: '600' },
   cta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: C.accent, borderRadius: 24, paddingVertical: 13, paddingHorizontal: 22, alignSelf: 'center' },
   ctaText: { color: C.bg, fontWeight: '800', fontSize: 15 },
-  toast: { position: 'absolute', top: 60, alignSelf: 'center', backgroundColor: C.cardHi, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: C.line },
-  toastText: { color: C.text, fontWeight: '600' },
+  toast: { position: 'absolute', top: 60, alignSelf: 'center', maxWidth: '90%', backgroundColor: C.cardHi, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: C.line },
+  toastText: { color: C.text, fontWeight: '600', textAlign: 'center' },
   empty: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 24, gap: 10 },
   emptyTitle: { color: C.text, fontSize: 19, fontWeight: '800', textAlign: 'center' },
   emptyText: { color: C.sub, textAlign: 'center', marginBottom: 12, lineHeight: 20 },

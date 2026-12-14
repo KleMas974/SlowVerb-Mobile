@@ -24,7 +24,7 @@ import { C } from './theme';
 type Sheet =
   | { kind: 'track'; trackId: string; playlistId?: string }
   | { kind: 'addTo'; trackIds: string[] }
-  | { kind: 'prompt'; title: string; initial?: string; confirm: string; onSubmit: (v: string) => void }
+  | { kind: 'prompt'; title: string; initial?: string; placeholder?: string; confirm: string; onSubmit: (v: string) => void }
   | { kind: 'confirm'; title: string; message: string; confirm: string; onConfirm: () => void }
   | null;
 
@@ -37,8 +37,8 @@ const setSheet = (s: Sheet) => {
 
 export const openTrackMenu = (trackId: string, playlistId?: string) => setSheet({ kind: 'track', trackId, playlistId });
 export const openAddTo = (trackIds: string[]) => setSheet({ kind: 'addTo', trackIds });
-export const openPrompt = (title: string, confirm: string, onSubmit: (v: string) => void, initial?: string) =>
-  setSheet({ kind: 'prompt', title, confirm, onSubmit, initial });
+export const openPrompt = (title: string, confirm: string, onSubmit: (v: string) => void, initial?: string, placeholder?: string) =>
+  setSheet({ kind: 'prompt', title, confirm, onSubmit, initial, placeholder });
 export const openConfirm = (title: string, message: string, confirm: string, onConfirm: () => void) =>
   setSheet({ kind: 'confirm', title, message, confirm, onConfirm });
 const close = () => setSheet(null);
@@ -153,7 +153,7 @@ function AddTo({ trackIds }: { trackIds: string[] }) {
   );
 }
 
-function Prompt({ title, initial, confirm, onSubmit }: { title: string; initial?: string; confirm: string; onSubmit: (v: string) => void }) {
+function Prompt({ title, initial, placeholder, confirm, onSubmit }: { title: string; initial?: string; placeholder?: string; confirm: string; onSubmit: (v: string) => void }) {
   const [v, setV] = useState(initial ?? '');
   useEffect(() => setV(initial ?? ''), [initial]);
   const submit = () => {
@@ -168,7 +168,8 @@ function Prompt({ title, initial, confirm, onSubmit }: { title: string; initial?
         value={v}
         onChangeText={setV}
         autoFocus
-        placeholder="Ma playlist"
+        placeholder={placeholder ?? 'Ma playlist'}
+        autoCapitalize={placeholder ? 'none' : 'sentences'}
         placeholderTextColor={C.mute}
         style={s.input}
         onSubmitEditing={submit}
