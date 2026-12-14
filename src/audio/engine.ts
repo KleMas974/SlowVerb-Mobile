@@ -25,6 +25,7 @@ class SlowVerbEngine {
   private buffer: AudioBuffer | null = null;
   private source: AudioBufferSourceNode | null = null;
   private sourceCorrected = false;
+  private correctionFailed = false;
   private n!: {
     bass: BiquadFilterNode;
     tone: BiquadFilterNode;
@@ -180,7 +181,7 @@ class SlowVerbEngine {
     }
     // pitchCorrection is fixed when a source node is created, so switching
     // between turntable and time-stretch mode restarts the source in place.
-    if (this.playing && needsCorrection(this.fx) !== this.sourceCorrected) {
+    if (this.playing && !this.correctionFailed && needsCorrection(this.fx) !== this.sourceCorrected) {
       this.stopSource();
       this.startSource(pos);
     }
@@ -190,8 +191,17 @@ class SlowVerbEngine {
 
   private startSource(at: number) {
     const c = this.ctx!;
-    const corrected = needsCorrection(this.fx);
-    const src = c.createBufferSource({ pitchCorrection: corrected });
+    let corrected = needsCorrection(this.fx);
+    let src;
+    try {
+      src = c.createBufferSource({ pitchCorrection: corrected });
+    } catch (e) {
+      // Never let the music stop: fall back to a plain source if time-stretch is unavailable.
+      console.warn('pitchCorrection', e);
+      corrected = false;
+      this.correctionFailed = true;
+      src = c.createBufferSource();
+    }
     src.buffer = this.buffer;
     src.connect(this.n.bass);
     this.source = src;
@@ -281,7 +291,7 @@ class SlowVerbEngine {
       }
       await PlaybackNotificationManager.show({
         title: this.track.title,
-        artist: this.track.artist ?? 'SlowVerb',
+        artist: this.track.artist ?? 'MariRiRi',
         album: this.track.album,
         artwork: this.track.artwork,
         duration: this.duration,

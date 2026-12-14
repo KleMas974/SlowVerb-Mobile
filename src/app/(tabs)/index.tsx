@@ -1,6 +1,7 @@
 // Accueil: avatar + filters, 2-column quick grid, "ton année" banner, shelves.
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { FadeIn, PressableScale } from '../../ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
@@ -72,9 +73,9 @@ export default function Home() {
               ['playlists', 'Playlists'],
             ] as const
           ).map(([k, label]) => (
-            <Pressable key={k} onPress={() => setFilter(k)} style={[s.pill, filter === k && s.pillOn]}>
+            <PressableScale key={k} onPress={() => setFilter(k)} style={[s.pill, filter === k && s.pillOn]}>
               <Text style={[s.pillText, filter === k && { color: '#0b0b10' }]}>{label}</Text>
-            </Pressable>
+            </PressableScale>
           ))}
         </ScrollView>
         <ImportButton compact />
@@ -83,27 +84,28 @@ export default function Home() {
       {!lib.trackOrder.length ? (
         <EmptyState
           icon="musical-notes"
-          title="Ta musique, version SlowVerb"
+          title="Bienvenue sur MariRiRi"
           text={'Importe tes sons depuis Fichiers, ou colle un lien YouTube / Spotify dans Recherche.\nEnsuite : playlists, slowed + reverb, et tes stats.'}
           action={<ImportButton />}
         />
       ) : (
         <>
-          <View style={s.grid}>
+          <FadeIn style={s.grid}>
             {quick.map((c) => (
-              <Pressable key={c.id} style={({ pressed }) => [s.quick, pressed && { opacity: 0.7 }]} onPress={() => open(c.id)}>
+              <PressableScale key={c.id} style={[s.quick]} onPress={() => open(c.id)}>
                 <CollectionCover col={c} lib={lib} size={58} radius={0} />
                 <Text style={s.quickText} numberOfLines={2}>
                   {c.kind === 'artist' ? `Mix ${c.title}` : c.title}
                 </Text>
-              </Pressable>
+              </PressableScale>
             ))}
-          </View>
+          </FadeIn>
 
           {/* "Ton année" banner → Profil (live stats) */}
-          <Pressable onPress={() => router.navigate('/stats')} style={({ pressed }) => [{ marginHorizontal: 16, marginTop: 24 }, pressed && { opacity: 0.85 }]}>
+          <FadeIn index={3}>
+          <PressableScale onPress={() => router.navigate('/stats')} style={[{ marginHorizontal: 16, marginTop: 24 }]}>
             <LinearGradient colors={[C.accent, mix(C.accent, '#000000', 0.55)]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.banner}>
-              <Text style={[s.bannerKicker, { color: C.onAccent }]}>SLOWVERB · EN DIRECT</Text>
+              <Text style={[s.bannerKicker, { color: C.onAccent }]}>MARIRIRI · EN DIRECT</Text>
               <Text style={[s.bannerTitle, { color: C.onAccent }]}>Ton {year}.</Text>
               <Text style={[s.bannerTitle, { color: C.onAccent, opacity: 0.85 }]}>En boucle.</Text>
               <Text style={[s.bannerText, { color: C.onAccent }]}>
@@ -115,9 +117,10 @@ export default function Home() {
                 <Ionicons name="arrow-forward" size={16} color={C.accent} />
               </View>
             </LinearGradient>
-          </Pressable>
+          </PressableScale>
+          </FadeIn>
 
-          <View style={{ paddingHorizontal: 16 }}>
+          <FadeIn index={6} style={{ paddingHorizontal: 16 }}>
             {recent.length > 0 && (
               <>
                 <SectionTitle>Écoutés récemment</SectionTitle>
@@ -135,17 +138,17 @@ export default function Home() {
                 <SectionTitle>Tes artistes</SectionTitle>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14 }}>
                   {artists.map((a) => (
-                    <Pressable key={a.id} style={{ width: 120, alignItems: 'center' }} onPress={() => open(a.id)}>
+                    <PressableScale key={a.id} style={{ width: 120, alignItems: 'center' }} onPress={() => open(a.id)}>
                       <CollectionCover col={a} lib={lib} size={120} />
                       <Text style={[s.cardTitle, { textAlign: 'center' }]} numberOfLines={1}>
                         {a.title}
                       </Text>
-                    </Pressable>
+                    </PressableScale>
                   ))}
                 </ScrollView>
               </>
             )}
-          </View>
+          </FadeIn>
         </>
       )}
     </ScrollView>
@@ -159,7 +162,7 @@ function Shelf({ ids }: { ids: string[] }) {
       {ids.map((id, i) => {
         const t = lib.tracks[id];
         return (
-          <Pressable key={id} style={{ width: 140 }} onPress={() => playList(ids, i)}>
+          <PressableScale key={id} style={{ width: 140 }} onPress={() => playList(ids, i)}>
             <TrackCover track={t} size={140} radius={8} />
             <Text style={s.cardTitle} numberOfLines={1}>
               {t.title}
@@ -167,7 +170,7 @@ function Shelf({ ids }: { ids: string[] }) {
             <Text style={s.cardSub} numberOfLines={1}>
               {t.artist}
             </Text>
-          </Pressable>
+          </PressableScale>
         );
       })}
     </ScrollView>

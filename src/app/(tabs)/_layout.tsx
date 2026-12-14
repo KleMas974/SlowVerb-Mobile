@@ -1,12 +1,13 @@
 import { useRef } from 'react';
 import { Tabs } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/build/layouts/Tabs';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { MiniPlayer } from '../../ui/MiniPlayer';
 import { SceneBackground } from '../../ui/Background';
+import { Pop, PressableScale } from '../../ui/motion';
 import { C, themed, withAlpha } from '../../ui/theme';
 
 const TABS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap; iconOn: keyof typeof Ionicons.glyphMap }[] = [
@@ -30,7 +31,8 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
         {TABS.map((t) => {
           const on = activeName === t.name;
           return (
-            <Pressable
+            <PressableScale
+              scaleTo={0.85}
               key={t.name}
               style={s.tab}
               onPress={() => {
@@ -38,9 +40,11 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
                 if (r) navigateToTab(r.key);
               }}
             >
-              <Ionicons name={on ? t.iconOn : t.icon} size={25} color={on ? C.accent : C.sub} />
+              <Pop trigger={on}>
+                <Ionicons name={on ? t.iconOn : t.icon} size={25} color={on ? C.accent : C.sub} />
+              </Pop>
               <Text style={[s.label, { color: on ? C.accent : C.sub }]}>{t.label}</Text>
-            </Pressable>
+            </PressableScale>
           );
         })}
       </View>
@@ -53,7 +57,7 @@ export default function TabsLayout() {
     <Tabs
       tabBar={(p) => <TabBar {...p} />}
       backBehavior="history"
-      screenLayout={({ children }) => <SceneBackground>{children}</SceneBackground>} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: 'transparent' } }}>
+      screenLayout={({ children }) => <SceneBackground>{children}</SceneBackground>} screenOptions={{ headerShown: false, animation: 'shift', sceneStyle: { backgroundColor: 'transparent' } }}>
       <Tabs.Screen name="index" />
       <Tabs.Screen name="search" />
       <Tabs.Screen name="library" />

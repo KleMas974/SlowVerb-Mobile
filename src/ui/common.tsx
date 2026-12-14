@@ -3,6 +3,7 @@ import { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, themed } from './theme';
+import { FadeIn, PressableScale } from './motion';
 import { runImport, useImportState } from './useImport';
 
 // Room for the floating mini player + tab bar.
@@ -19,17 +20,17 @@ export function SectionTitle({ children, right }: { children: ReactNode; right?:
 
 export function Chip({ label, on, onPress }: { label: string; on?: boolean; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} style={[s.chip, on && { backgroundColor: C.accent, borderColor: C.accent }]}>
+    <PressableScale scaleTo={0.92} onPress={onPress} style={[s.chip, on && { backgroundColor: C.accent, borderColor: C.accent }]}>
       <Text style={[s.chipText, on && { color: C.onAccent }]}>{label}</Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 
 export function IconButton({ icon, onPress, size = 24, color = C.text }: { icon: keyof typeof Ionicons.glyphMap; onPress: () => void; size?: number; color?: string }) {
   return (
-    <Pressable hitSlop={10} onPress={onPress} style={({ pressed }) => pressed && { opacity: 0.5 }}>
+    <PressableScale hitSlop={10} scaleTo={0.8} onPress={onPress}>
       <Ionicons name={icon} size={size} color={color} />
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -37,10 +38,10 @@ export function ImportButton({ compact }: { compact?: boolean }) {
   const st = useImportState();
   if (compact) return st.busy ? <ActivityIndicator color={C.text} /> : <IconButton icon="add" size={28} onPress={runImport} />;
   return (
-    <Pressable style={s.cta} onPress={runImport} disabled={st.busy}>
+    <PressableScale style={s.cta} onPress={runImport} disabled={st.busy}>
       {st.busy ? <ActivityIndicator color={C.onAccent} /> : <Ionicons name="add" size={20} color={C.onAccent} />}
       <Text style={s.ctaText}>{st.busy ? `Import… ${st.done}/${st.total || '?'}` : 'Importer des musiques'}</Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -49,7 +50,8 @@ export function ImportToast() {
   const st = useImportState();
   if (!st.message && !st.busy) return null;
   return (
-    <View style={s.toast} pointerEvents="none">
+    <FadeIn from={-12} style={s.toast}>
+    <View pointerEvents="none">
       <Text style={s.toastText} numberOfLines={3}>{st.busy
           ? st.label
             ? st.total > 1
@@ -58,17 +60,18 @@ export function ImportToast() {
             : `Import en cours… ${st.done}/${st.total || '?'}`
           : st.message}</Text>
     </View>
+    </FadeIn>
   );
 }
 
 export function EmptyState({ icon, title, text, action }: { icon: keyof typeof Ionicons.glyphMap; title: string; text: string; action?: ReactNode }) {
   return (
-    <View style={s.empty}>
+    <FadeIn style={s.empty}>
       <Ionicons name={icon} size={48} color={C.mute} />
       <Text style={s.emptyTitle}>{title}</Text>
       <Text style={s.emptyText}>{text}</Text>
       {action}
-    </View>
+    </FadeIn>
   );
 }
 

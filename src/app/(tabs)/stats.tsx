@@ -1,6 +1,7 @@
 // Profil: her picture + name, live "wrapped" stats (minutes, top artists, top songs), settings.
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { FadeIn, PressableScale } from '../../ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
@@ -57,12 +58,12 @@ export default function Profile() {
         <View style={s.topBar}>
           <Text style={s.topTitle}>Profil</Text>
           <View style={{ flexDirection: 'row', gap: 18 }}>
-            <Pressable onPress={() => router.push('/pc')} hitSlop={8}>
+            <PressableScale onPress={() => router.push('/pc')} hitSlop={8}>
               <Ionicons name="desktop-outline" size={23} color={C.text} />
-            </Pressable>
-            <Pressable onPress={() => router.push('/theme')} hitSlop={8}>
+            </PressableScale>
+            <PressableScale onPress={() => router.push('/theme')} hitSlop={8}>
               <Ionicons name="color-palette-outline" size={24} color={C.text} />
-            </Pressable>
+            </PressableScale>
           </View>
         </View>
         <View style={s.me}>
@@ -74,27 +75,27 @@ export default function Profile() {
             <Text style={s.meta}>
               {plural(lib.trackOrder.length, 'titre')} · {plural(lib.playlists.length, 'playlist')}
             </Text>
-            <Pressable style={s.edit} onPress={() => router.push('/theme')}>
+            <PressableScale style={s.edit} onPress={() => router.push('/theme')}>
               <Text style={s.editText}>Personnaliser</Text>
-            </Pressable>
+            </PressableScale>
           </View>
         </View>
       </LinearGradient>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingVertical: 12 }}>
         {(Object.keys(RANGE_LABEL) as Range[]).map((r) => (
-          <Pressable key={r} onPress={() => setRange(r)} style={[s.pill, range === r && s.pillOn]}>
+          <PressableScale key={r} onPress={() => setRange(r)} style={[s.pill, range === r && s.pillOn]}>
             <Text style={[s.pillText, range === r && { color: '#0b0b10' }]}>{RANGE_LABEL[r]}</Text>
-          </Pressable>
+          </PressableScale>
         ))}
       </ScrollView>
 
       <View style={{ paddingHorizontal: 16 }}>
-        <View style={s.kpis}>
+        <FadeIn key={range} style={s.kpis}>
           <Kpi value={data.minutes} label={'MINUTES\nÉCOUTÉES'} />
           <Kpi value={data.artists} label="ARTISTES" />
           <Kpi value={data.songs} label="MORCEAUX" />
-        </View>
+        </FadeIn>
 
         {data.count === 0 ? (
           <EmptyState icon="stats-chart-outline" title="Pas encore de stats" text={'Écoute des sons : chaque titre écouté plus de 30 secondes compte.\nTes artistes et titres préférés s\'afficheront ici en direct.'} />
@@ -104,7 +105,8 @@ export default function Profile() {
             {data.topArtists.map(([artist, v], i) => {
               const col = resolveCollection(lib, 'artist:' + artist)!;
               return (
-                <Pressable key={artist} style={s.row} onPress={() => router.push(`/collection/${encodeURIComponent(col.id)}`)}>
+                <FadeIn key={artist} index={i}>
+                <PressableScale style={s.row} onPress={() => router.push(`/collection/${encodeURIComponent(col.id)}`)}>
                   <Text style={s.rank}>{i + 1}</Text>
                   <CollectionCover col={col} lib={lib} size={58} />
                   <View style={{ flex: 1 }}>
@@ -115,7 +117,8 @@ export default function Profile() {
                       {plural(v.n, 'écoute')} · {Math.round(v.sec / 60)} min
                     </Text>
                   </View>
-                </Pressable>
+                </PressableScale>
+                </FadeIn>
               );
             })}
 
@@ -123,7 +126,8 @@ export default function Profile() {
             {data.topTracks.map(([id, n], i) => {
               const t = lib.tracks[id];
               return (
-                <Pressable key={id} style={s.row} onPress={() => playList(topIds, i)}>
+                <FadeIn key={id} index={i + 5}>
+                <PressableScale style={s.row} onPress={() => playList(topIds, i)}>
                   <Text style={s.rank}>{i + 1}</Text>
                   <TrackCover track={t} size={58} radius={29} />
                   <View style={{ flex: 1 }}>
@@ -134,7 +138,8 @@ export default function Profile() {
                       {t.artist} · {plural(n, 'écoute')}
                     </Text>
                   </View>
-                </Pressable>
+                </PressableScale>
+                </FadeIn>
               );
             })}
           </>

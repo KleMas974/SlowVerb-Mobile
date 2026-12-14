@@ -1,6 +1,7 @@
 // Playlist / album / artist / liked songs screen.
 import { useMemo } from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { FlatList, Text, View } from 'react-native';
+import { FadeIn, PressableScale } from '../../../ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -77,16 +78,18 @@ export default function CollectionScreen() {
                 </View>
               )}
             </View>
-            <View style={{ alignItems: 'center', marginTop: 8 }}>
+            <FadeIn from={20} style={{ alignItems: 'center', marginTop: 8 }}>
               <View style={s.shadow}>
                 <CollectionCover col={col} lib={lib} size={220} radius={col.kind === 'artist' ? 110 : 4} />
               </View>
-            </View>
+            </FadeIn>
+            <FadeIn index={2}>
             <Text style={s.title}>{col.title}</Text>
             <Text style={s.meta}>
               {col.subtitle} · {col.trackIds.length} titre{col.trackIds.length > 1 ? 's' : ''}
               {total > 0 ? ` · ${fmtTotal(total)}` : ''}
             </Text>
+            </FadeIn>
             {col.trackIds.length > 0 && (
               <View style={s.actions}>
                 {pcTracks.length > 0 && (
@@ -94,9 +97,9 @@ export default function CollectionScreen() {
                 )}
                 <View style={{ flex: 1 }} />
                 <IconButton icon="shuffle" size={28} color={player.shuffle && isThis ? C.accent : C.sub} onPress={shuffleAll} />
-                <Pressable style={s.play} onPress={playAll}>
+                <PressableScale style={s.play} onPress={playAll}>
                   <Ionicons name={isThis && engine.playing ? 'pause' : 'play'} size={28} color={C.onAccent} style={{ marginLeft: isThis && engine.playing ? 0 : 3 }} />
-                </Pressable>
+                </PressableScale>
               </View>
             )}
           </LinearGradient>

@@ -1,5 +1,6 @@
 // App-wide bottom sheets: track options, "add to playlist", text prompt, confirm.
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { FadeIn } from './motion';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -60,6 +61,7 @@ export function Sheets() {
     <Modal visible={!!sheet} transparent animationType="fade" onRequestClose={close}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={close} />
+        <FadeIn key={sheet?.kind} from={80}>
         <View style={[s.sheet, { paddingBottom: insets.bottom + 12 }]}>
           <View style={s.grabber} />
           {sheet?.kind === 'track' && <TrackMenu trackId={sheet.trackId} playlistId={sheet.playlistId} />}
@@ -67,6 +69,7 @@ export function Sheets() {
           {sheet?.kind === 'prompt' && <Prompt {...sheet} />}
           {sheet?.kind === 'confirm' && <Confirm {...sheet} />}
         </View>
+        </FadeIn>
       </KeyboardAvoidingView>
     </Modal>
   );

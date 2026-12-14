@@ -1,6 +1,7 @@
 // Rechercher: her own library first, then YouTube Music songs and YouTube videos (one tap = add + play).
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Text, TextInput, View } from 'react-native';
+import { FadeIn, PressableScale } from '../../ui/motion';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -143,24 +144,25 @@ export default function Search() {
               <Text style={s.none}>Recherche YouTube indisponible (pas de connexion ?)</Text>
             ) : undefined
           }
-          renderItem={({ item }) => {
-            if (item.type === 'header') return <Text style={s.section}>{item.label}</Text>;
+          renderItem={({ item, index }) => {
+            if (item.type === 'header') return <FadeIn index={index}><Text style={s.section}>{item.label}</Text></FadeIn>;
             if (item.type === 'link')
               return (
-                <Pressable style={s.linkCard} onPress={() => runLinkImport(q).then(() => setQ(''))}>
+                <PressableScale style={s.linkCard} onPress={() => runLinkImport(q).then(() => setQ(''))}>
                   <Ionicons name="link" size={22} color={C.onAccent} />
                   <View style={{ flex: 1 }}>
                     <Text style={s.linkTitle}>Ajouter depuis ce lien</Text>
                     <Text style={s.linkSub} numberOfLines={1}>{q.trim()}</Text>
                   </View>
-                </Pressable>
+                </PressableScale>
               );
             if (item.type === 'yt') {
               const r = item.r;
               const have = !!lib.tracks[libId(r)];
               const playing = cur?.id === libId(r);
               return (
-                <Pressable style={({ pressed }) => [s.colRow, pressed && { opacity: 0.6 }]} onPress={() => pick(r)}>
+                <FadeIn index={index}>
+                <PressableScale style={[s.colRow]} onPress={() => pick(r)}>
                   <Image source={{ uri: r.thumb }} style={[s.thumb, r.kind === 'video' && { width: 72 }]} contentFit="cover" />
                   <View style={{ flex: 1 }}>
                     <Text style={[s.colTitle, playing && { color: C.accent }]} numberOfLines={1}>
@@ -175,7 +177,8 @@ export default function Search() {
                   ) : (
                     <Ionicons name={have ? 'checkmark-circle' : 'add-circle-outline'} size={26} color={have ? C.accent : C.sub} />
                   )}
-                </Pressable>
+                </PressableScale>
+                </FadeIn>
               );
             }
             if (item.type === 'track') {
@@ -185,7 +188,7 @@ export default function Search() {
             const c = resolveCollection(lib, item.id);
             if (!c) return null;
             return (
-              <Pressable style={s.colRow} onPress={() => open(c.id)}>
+              <PressableScale style={s.colRow} onPress={() => open(c.id)}>
                 <CollectionCover col={c} lib={lib} size={48} radius={c.kind === 'artist' ? 24 : 4} />
                 <View style={{ flex: 1 }}>
                   <Text style={s.colTitle} numberOfLines={1}>
@@ -195,7 +198,7 @@ export default function Search() {
                     {c.subtitle} · {c.trackIds.length} titre{c.trackIds.length > 1 ? 's' : ''}
                   </Text>
                 </View>
-              </Pressable>
+              </PressableScale>
             );
           }}
         />
@@ -213,10 +216,11 @@ export default function Search() {
           }
           columnWrapperStyle={{ gap: 10 }}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: BOTTOM_SPACE, gap: 10 }}
-          renderItem={({ item: c }) => {
+          renderItem={({ item: c, index }) => {
             const [a, b] = c.kind === 'liked' ? (['#8b5cf6', '#3b1d8f'] as const) : colorsFor(c.title);
             return (
-              <Pressable style={{ flex: 1 }} onPress={() => open(c.id)}>
+              <FadeIn index={index} style={{ flex: 1 }}>
+              <PressableScale onPress={() => open(c.id)}>
                 <LinearGradient colors={[a, b]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.tile}>
                   <Text style={s.tileText} numberOfLines={2}>
                     {c.title}
@@ -225,7 +229,8 @@ export default function Search() {
                     <CollectionCover col={c} lib={lib} size={64} radius={4} />
                   </View>
                 </LinearGradient>
-              </Pressable>
+              </PressableScale>
+              </FadeIn>
             );
           }}
         />

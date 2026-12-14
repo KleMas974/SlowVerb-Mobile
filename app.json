@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "SlowVerb",
+    "name": "MariRiRi",
     "slug": "slowverb-mobile",
     "version": "0.4.0",
     "orientation": "portrait",
@@ -12,7 +12,7 @@
       "bundleIdentifier": "com.slowverb.mobile",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSLocalNetworkUsageDescription": "SlowVerb se connecte à ton PC sur le Wi-Fi de la maison pour récupérer les sons que tu ajoutes par lien.",
+        "NSLocalNetworkUsageDescription": "MariRiRi se connecte à ton PC sur le Wi-Fi de la maison pour récupérer les sons que tu ajoutes.",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true,
           "NSAllowsLocalNetworking": true
@@ -57,7 +57,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "SlowVerb utilise tes photos pour ta photo de profil et ton fond d'écran.",
+          "photosPermission": "MariRiRi utilise tes photos pour ta photo de profil et ton fond d'écran.",
           "cameraPermission": false,
           "microphonePermission": false
         }

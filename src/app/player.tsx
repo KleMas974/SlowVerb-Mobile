@@ -1,6 +1,7 @@
 // Full-screen player with the SlowVerb panel.
 import { useState } from 'react';
-import { Pressable, ScrollView, Switch, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, LayoutAnimation, ScrollView, Switch, Text, useWindowDimensions, View } from 'react-native';
+import { FadeIn, Pop, PressableScale, useSmooth } from '../ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -37,6 +38,12 @@ export default function Player() {
   const [fxOpen, setFxOpen] = useState(false);
   const [seeking, setSeeking] = useState<number | null>(null);
   useTicker(engine.playing && seeking === null, 300);
+  // The cover breathes: full size while playing, a bit smaller on pause (like streaming apps).
+  const coverScale = useSmooth(engine.playing || engine.loading ? 1 : 0.86, 420);
+  const toggleFx = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.create(280, 'easeInEaseOut', 'opacity'));
+    setFxOpen(!fxOpen);
+  };
 
   const t = currentTrack();
   if (!t) {
@@ -68,19 +75,25 @@ export default function Player() {
         </View>
 
         <View style={[s.artWrap, { marginTop: fxOpen ? 16 : 36 }]}>
-          <TrackCover track={t} size={fxOpen ? art * 0.55 : art} radius={8} />
+          <Animated.View style={{ transform: [{ scale: coverScale }] }}>
+            <FadeIn key={t.id} from={0}>
+              <TrackCover track={t} size={fxOpen ? art * 0.55 : art} radius={8} />
+            </FadeIn>
+          </Animated.View>
         </View>
 
         <View style={s.titleRow}>
-          <View style={{ flex: 1 }}>
+          <FadeIn key={t.id} from={6} style={{ flex: 1 }}>
             <Text style={s.title} numberOfLines={1}>
               {t.title}
             </Text>
             <Text style={s.artist} numberOfLines={1}>
               {t.artist}
             </Text>
-          </View>
-          <IconButton icon={liked ? 'heart' : 'heart-outline'} size={28} color={liked ? C.accent : C.text} onPress={() => toggleLike(t.id)} />
+          </FadeIn>
+          <Pop trigger={liked}>
+            <IconButton icon={liked ? 'heart' : 'heart-outline'} size={28} color={liked ? C.accent : C.text} onPress={() => toggleLike(t.id)} />
+          </Pop>
         </View>
 
         <Slider
@@ -107,9 +120,9 @@ export default function Player() {
         <View style={s.controls}>
           <IconButton icon="shuffle" size={26} color={player.shuffle ? C.accent : C.text} onPress={toggleShuffle} />
           <IconButton icon="play-skip-back" size={34} onPress={previous} />
-          <Pressable style={s.play} onPress={togglePlay}>
+          <PressableScale style={s.play} scaleTo={0.88} onPress={togglePlay}>
             <Ionicons name={engine.playing ? 'pause' : 'play'} size={36} color={C.onAccent} style={{ marginLeft: engine.playing ? 0 : 4 }} />
-          </Pressable>
+          </PressableScale>
           <IconButton icon="play-skip-forward" size={34} onPress={() => next()} />
           <View>
             <IconButton icon="repeat" size={26} color={player.repeat !== 'off' ? C.accent : C.text} onPress={cycleRepeat} />
@@ -117,22 +130,22 @@ export default function Player() {
           </View>
         </View>
 
-        <Pressable style={[s.fxToggle, fxOpen && { backgroundColor: C.accent }]} onPress={() => setFxOpen(!fxOpen)}>
+        <PressableScale style={[s.fxToggle, fxOpen && { backgroundColor: C.accent }]} onPress={toggleFx}>
           <Ionicons name="sparkles" size={16} color={fxOpen ? C.onAccent : C.accent} />
           <Text style={[s.fxToggleText, fxOpen && { color: C.onAccent }]}>SlowVerb{preset && preset !== 'Original' ? ` · ${preset}` : ''}</Text>
           <Ionicons name={fxOpen ? 'chevron-down' : 'chevron-up'} size={16} color={fxOpen ? C.onAccent : C.accent} />
-        </Pressable>
+        </PressableScale>
 
         {fxOpen && (
-          <View style={s.panel}>
+          <FadeIn style={s.panel}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 6 }}>
               {PRESETS.map((p) => {
                 const on = preset === p.name;
                 return (
-                  <Pressable key={p.name} style={[s.preset, on && { backgroundColor: C.accent, borderColor: C.accent }]} onPress={() => engine.setFx(p.fx)}>
+                  <PressableScale key={p.name} style={[s.preset, on && { backgroundColor: C.accent, borderColor: C.accent }]} onPress={() => engine.setFx(p.fx)}>
                     <Text style={[s.presetName, on && { color: C.onAccent }]}>{p.name}</Text>
                     <Text style={[s.presetSub, on && { color: '#2a1f4a' }]}>{p.sub}</Text>
-                  </Pressable>
+                  </PressableScale>
                 );
               })}
             </ScrollView>
@@ -162,7 +175,7 @@ export default function Player() {
               </View>
               <Switch value={engine.fx.keepVoice} onValueChange={(v) => engine.setFx({ keepVoice: v })} trackColor={{ true: C.accent, false: C.line }} />
             </View>
-          </View>
+          </FadeIn>
         )}
       </ScrollView>
     </LinearGradient>

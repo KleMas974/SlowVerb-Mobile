@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { FadeIn, PressableScale } from './motion';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Track } from '../lib/library';
 import { TrackCover } from './Cover';
@@ -19,11 +20,8 @@ type Props = {
 export const TrackRow = memo(function TrackRow({ track, active, liked, playlistId, index, onPress, onMenu }: Props) {
   const menu = onMenu ?? (() => openTrackMenu(track.id, playlistId));
   return (
-    <Pressable
-      style={({ pressed }) => [s.row, pressed && { opacity: 0.6 }]}
-      onPress={onPress}
-      onLongPress={menu}
-    >
+    <FadeIn from={8}>
+    <PressableScale scaleTo={0.97} style={s.row} onPress={onPress} onLongPress={menu}>
       {index !== undefined ? <Text style={[s.num, active && { color: C.accent }]}>{index + 1}</Text> : <TrackCover track={track} size={48} radius={4} />}
       <View style={{ flex: 1 }}>
         <Text style={[s.title, active && { color: C.accent }]} numberOfLines={1}>
@@ -41,7 +39,8 @@ export const TrackRow = memo(function TrackRow({ track, active, liked, playlistI
       <Pressable hitSlop={12} onPress={menu}>
         <Ionicons name="ellipsis-horizontal" size={20} color={C.sub} />
       </Pressable>
-    </Pressable>
+    </PressableScale>
+    </FadeIn>
   );
 });
 

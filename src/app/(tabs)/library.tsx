@@ -1,6 +1,7 @@
 // Bibliothèque: playlists, artists, albums — list or grid, with quick play buttons.
 import { useMemo, useState } from 'react';
-import { FlatList, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { FlatList, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { FadeIn, PressableScale } from '../../ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -100,17 +101,17 @@ export default function Library() {
             ['albums', 'Albums'],
           ] as const
         ).map(([k, l]) => (
-          <Pressable key={k} onPress={() => setFilter(k)} style={[s.pill, filter === k && s.pillOn]}>
+          <PressableScale key={k} onPress={() => setFilter(k)} style={[s.pill, filter === k && s.pillOn]}>
             <Text style={[s.pillText, filter === k && { color: '#0b0b10' }]}>{l}</Text>
-          </Pressable>
+          </PressableScale>
         ))}
       </ScrollView>
 
       <View style={s.tools}>
-        <Pressable style={s.sort} onPress={() => setSort(sort === 'recent' ? 'alpha' : 'recent')} hitSlop={8}>
+        <PressableScale style={s.sort} onPress={() => setSort(sort === 'recent' ? 'alpha' : 'recent')} hitSlop={8}>
           <Ionicons name="swap-vertical" size={18} color={C.text} />
           <Text style={s.sortText}>{sort === 'recent' ? 'Ajouté récemment' : 'Ordre alphabétique'}</Text>
-        </Pressable>
+        </PressableScale>
         <View style={{ flexDirection: 'row', gap: 18, alignItems: 'center' }}>
           <IconButton icon="add-circle" size={26} color={C.accent} onPress={newPlaylist} />
           <IconButton icon="cloud-download-outline" size={22} color={C.text} onPress={runImport} />
@@ -123,7 +124,7 @@ export default function Library() {
         <EmptyState icon="library-outline" title="Ta bibliothèque est vide" text="Importe des sons ou colle un lien avec le +." action={<ImportButton />} />
       ) : (
         <FlatList
-          key={grid ? 'grid' : 'list'}
+          key={`${grid ? 'grid' : 'list'}-${filter}-${sort}`}
           data={items}
           numColumns={grid ? 2 : 1}
           columnWrapperStyle={grid ? { gap: 12 } : undefined}
@@ -131,20 +132,21 @@ export default function Library() {
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: BOTTOM_SPACE, gap: grid ? 16 : 0 }}
           ListFooterComponent={
             grid ? undefined : (
-              <Pressable style={s.row} onPress={newPlaylist}>
+              <PressableScale style={s.row} onPress={newPlaylist}>
                 <View style={s.plus}>
                   <Ionicons name="add" size={30} color={C.text} />
                 </View>
                 <Text style={s.title}>Créer une playlist</Text>
-              </Pressable>
+              </PressableScale>
             )
           }
-          renderItem={({ item: c }) => {
+          renderItem={({ item: c, index }) => {
             const round = c.kind === 'artist';
             const active = player.sourceId === c.id && engine.playing;
             if (grid) {
               return (
-                <Pressable style={{ width: cell }} onPress={() => open(c.id)} onLongPress={() => c.kind === 'playlist' && removePl(c)}>
+                <FadeIn index={index}>
+                <PressableScale style={{ width: cell }} onPress={() => open(c.id)} onLongPress={() => c.kind === 'playlist' && removePl(c)}>
                   <CollectionCover col={c} lib={lib} size={cell} radius={round ? cell / 2 : 8} />
                   <Text style={[s.title, { marginTop: 8, textAlign: round ? 'center' : 'left' }]} numberOfLines={1}>
                     {c.title}
@@ -152,11 +154,13 @@ export default function Library() {
                   <Text style={[s.sub, { textAlign: round ? 'center' : 'left' }]} numberOfLines={1}>
                     {label(c)}
                   </Text>
-                </Pressable>
+                </PressableScale>
+                </FadeIn>
               );
             }
             return (
-              <Pressable style={({ pressed }) => [s.row, pressed && { opacity: 0.6 }]} onPress={() => open(c.id)} onLongPress={() => c.kind === 'playlist' && removePl(c)}>
+              <FadeIn index={index}>
+              <PressableScale style={[s.row]} onPress={() => open(c.id)} onLongPress={() => c.kind === 'playlist' && removePl(c)}>
                 <CollectionCover col={c} lib={lib} size={64} radius={round ? 32 : 8} />
                 <View style={{ flex: 1 }}>
                   <Text style={[s.title, active && { color: C.accent }]} numberOfLines={1}>
@@ -170,14 +174,15 @@ export default function Library() {
                   </View>
                 </View>
                 {c.trackIds.length > 0 && (
-                  <Pressable onPress={() => playCol(c)} hitSlop={6} style={s.play}>
+                  <PressableScale onPress={() => playCol(c)} hitSlop={6} style={s.play}>
                     <Ionicons name={active ? 'pause' : 'play'} size={22} color={C.onAccent} style={{ marginLeft: active ? 0 : 3 }} />
-                  </Pressable>
+                  </PressableScale>
                 )}
-                <Pressable onPress={() => (c.kind === 'playlist' ? menu(c) : open(c.id))} onLongPress={() => c.kind === 'playlist' && removePl(c)} hitSlop={10}>
+                <PressableScale onPress={() => (c.kind === 'playlist' ? menu(c) : open(c.id))} onLongPress={() => c.kind === 'playlist' && removePl(c)} hitSlop={10}>
                   <Ionicons name="ellipsis-vertical" size={20} color={C.text} />
-                </Pressable>
-              </Pressable>
+                </PressableScale>
+              </PressableScale>
+              </FadeIn>
             );
           }}
         />

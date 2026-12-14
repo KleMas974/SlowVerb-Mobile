@@ -8,6 +8,7 @@ import { toggleLike, useLibrary } from '../lib/library';
 import { coverSeed, TrackCover } from './Cover';
 import { C, colorsFor, mix, themed } from './theme';
 import { useTicker } from './useTicker';
+import { FadeIn, Pop, PressableScale } from './motion';
 
 export function MiniPlayer() {
   usePlayer();
@@ -21,7 +22,8 @@ export function MiniPlayer() {
   // Card tinted with the song's color, like streaming apps do.
   const tint = mix(colorsFor(coverSeed(t))[1], '#000000', 0.15);
   return (
-    <Pressable style={[s.wrap, { backgroundColor: tint }]} onPress={() => router.push('/player')}>
+    <FadeIn from={40}>
+    <PressableScale scaleTo={0.98} style={[s.wrap, { backgroundColor: tint }]} onPress={() => router.push('/player')}>
       <View style={s.track}>
         <View style={[s.bar, { width: `${Math.min(100, progress * 100)}%` }]} />
       </View>
@@ -37,21 +39,24 @@ export function MiniPlayer() {
           </Text>
         </View>
         <Pressable hitSlop={10} onPress={() => toggleLike(t.id)}>
-          <Ionicons name={liked ? 'heart' : 'heart-outline'} size={25} color={liked ? C.accent : C.text} />
+          <Pop trigger={liked}>
+            <Ionicons name={liked ? 'heart' : 'heart-outline'} size={25} color={liked ? C.accent : C.text} />
+          </Pop>
         </Pressable>
-        <Pressable hitSlop={8} onPress={togglePlay} style={s.play}>
+        <PressableScale hitSlop={8} scaleTo={0.85} onPress={togglePlay} style={s.play}>
           <Ionicons
             name={engine.loading ? 'hourglass-outline' : engine.playing ? 'pause' : 'play'}
             size={22}
             color={C.onAccent}
             style={{ marginLeft: engine.playing || engine.loading ? 0 : 2 }}
           />
-        </Pressable>
-        <Pressable hitSlop={10} onPress={() => next()}>
+        </PressableScale>
+        <PressableScale hitSlop={10} scaleTo={0.8} onPress={() => next()}>
           <Ionicons name="play-skip-forward" size={24} color={C.text} />
-        </Pressable>
+        </PressableScale>
       </View>
-    </Pressable>
+    </PressableScale>
+    </FadeIn>
   );
 }
 
