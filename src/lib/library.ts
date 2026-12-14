@@ -12,10 +12,10 @@ export type Track = {
   file: string; // native: file name inside <documents>/music ; web: blob/http URL
   art?: string; // native: file name inside <documents>/art ; web: data URL ; online: https URL
   addedAt: number;
-  source?: 'local' | 'audius' | 'web'; // undefined = local ; web = streamed from a pasted link
+  source?: 'local' | 'audius' | 'web' | 'pc'; // undefined = local ; web = streamed from a pasted link ; pc = streamed from SlowVerb PC (file = /files/… path)
 };
 
-export const isOnline = (t?: Track | null) => t?.source === 'audius' || t?.source === 'web';
+export const isOnline = (t?: Track | null) => t?.source === 'audius' || t?.source === 'web' || t?.source === 'pc';
 
 export type Playlist = {
   id: string;
@@ -37,6 +37,7 @@ type State = {
   plays: Play[];
   pc?: { address: string; name: string }; // the home PC that downloads links (SlowVerb PC)
   pendingLinks?: string[]; // links pasted while the PC was unreachable
+  keepOnPhone?: boolean; // links: copy songs onto the phone (default) or only stream them from the PC
   theme?: ThemeSettings;
   profile?: { name?: string; avatar?: string }; // avatar: file name in <documents>/theme (web: data URL)
 };
@@ -158,6 +159,16 @@ export function deletePlaylist(id: string) {
 // ---------- Home PC / pending links ----------
 export function setPC(pc: State['pc']) {
   set({ ...state, pc });
+}
+
+export function setKeepOnPhone(keepOnPhone: boolean) {
+  set({ ...state, keepOnPhone });
+}
+
+/** Swap a track's data (e.g. streamed ↔ downloaded) keeping its id, likes, playlists and stats. */
+export function replaceTrack(t: Track) {
+  if (!state.tracks[t.id]) return;
+  set({ ...state, tracks: { ...state.tracks, [t.id]: t } });
 }
 
 export function addPendingLink(url: string) {

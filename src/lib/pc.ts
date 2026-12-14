@@ -3,8 +3,8 @@
 // the MP3s + covers into the app (they stay on the phone, offline, for good).
 import { Platform } from 'react-native';
 import * as Network from 'expo-network';
-import { saveDownloadedTrack } from './importer';
-import { addToLibrary, addToPlaylist, addTracks, createPlaylist, getLibrary, setPC, Track } from './library';
+import { deleteTrackFiles, saveDownloadedTrack } from './importer';
+import { addToLibrary, addToPlaylist, addTracks, createPlaylist, getLibrary, replaceTrack, setPC, Track, UNKNOWN_ALBUM } from './library';
 
 export const PC_PORT = 47800;
 
@@ -120,6 +120,12 @@ export async function downloadViaPC(pc: PCInfo, link: string, onProgress?: Progr
         const existing = getLibrary().tracks[id];
         if (existing) {
           addToLibrary(id);
+        } else if (getLibrary().keepOnPhone === false) {
+          // streaming only: the song stays on the PC, played over Wi-Fi / 4G (Tailscale)
+          addTracks([{
+            id, title: it.title, artist: it.artist, album: it.album || UNKNOWN_ALBUM, duration: it.duration ?? 0,
+            file: it.audio, art: it.art ?? undefined, addedAt: Date.now(), source: 'pc',
+          }]);
         } else {
           const t: Track = await saveDownloadedTrack(id, base + it.audio, it.art ? base + it.art : null, {
             title: it.title, artist: it.artist, album: it.album, duration: it.duration,
@@ -162,4 +168,43 @@ export async function downloadViaPC(pc: PCInfo, link: string, onProgress?: Progr
   }
   const title = ids.length === 1 ? getLibrary().tracks[ids[0]]?.title ?? job.title ?? '' : `${job.title ?? 'Playlist'} (${ids.length} titres)`;
   return { added: ids.length, title: failed.size ? `${title} · ${failed.size} introuvable${failed.size > 1 ? 's' : ''}` : title };
+}
+
+// ---------- downloaded ↔ streamed ----------
+export const isFromPC = (t?: Track | null) => !!t && t.id.startsWith('pc:');
+export const isStreamedFromPC = (t?: Track | null) => t?.source === 'pc';
+
+/** Copy streamed songs onto the phone (offline). Returns how many were downloaded. */
+export async function downloadToPhone(ids: string[], onProgress?: Progress): Promise<number> {
+  const todo = ids.map((id) => getLibrary().tracks[id]).filter(isStreamedFromPC);
+  if (!todo.length) return 0;
+  const pc = await findPC();
+  if (!pc) throw new Error('PC introuvable : il faut être sur le Wi-Fi (ou Tailscale) avec le PC allumé');
+  const base = `http://${pc.address}`;
+  let n = 0;
+  for (const t of todo) {
+    onProgress?.(n, todo.length, t.title);
+    try {
+      const saved = await saveDownloadedTrack(t.id, base + t.file, t.art ? base + t.art : null, t);
+      replaceTrack({ ...saved, addedAt: t.addedAt });
+      n++;
+    } catch (e) {
+      console.warn('downloadToPhone', t.title, e);
+    }
+  }
+  return n;
+}
+
+/** Free space on the phone: delete the files, keep the songs playable in streaming from the PC. */
+export function removeFromPhone(ids: string[]): number {
+  let n = 0;
+  for (const id of ids) {
+    const t = getLibrary().tracks[id];
+    if (!isFromPC(t) || isStreamedFromPC(t)) continue;
+    const key = encodeURIComponent(t.id.slice(3));
+    deleteTrackFiles(t);
+    replaceTrack({ ...t, source: 'pc', file: `/files/${key}.mp3`, art: t.art ? `/files/${key}.cover.jpg` : undefined });
+    n++;
+  }
+  return n;
 }

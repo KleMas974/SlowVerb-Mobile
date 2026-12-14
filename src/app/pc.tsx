@@ -1,10 +1,10 @@
 // "Mon PC": connection to SlowVerb PC (the home computer that downloads links).
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { removePendingLink, setPC, useLibrary } from '../lib/library';
+import { removePendingLink, setKeepOnPhone, setPC, useLibrary } from '../lib/library';
 import { connectPC, findPC, PCInfo } from '../lib/pc';
 import { runPendingLinks, useImportState } from '../ui/useImport';
 import { IconButton } from '../ui/common';
@@ -84,6 +84,26 @@ export default function PCScreen() {
           <Pressable style={s.btn} onPress={search} disabled={status === 'checking'}>
             <Text style={s.btnText}>Chercher à nouveau</Text>
           </Pressable>
+        </View>
+
+        <View style={s.card}>
+          <View style={s.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.title}>Garder les sons sur l’iPhone</Text>
+              <Text style={s.sub}>
+                {lib.keepOnPhone === false
+                  ? 'Désactivé : les nouveaux sons restent sur le PC et s’écoutent en streaming (Wi-Fi, ou 4G avec Tailscale). Ça ne prend pas de place sur le téléphone, mais il faut du réseau et le PC allumé.'
+                  : 'Activé : chaque son ajouté est copié sur le téléphone et marche sans réseau, même en mode avion.'}
+              </Text>
+            </View>
+            <Switch
+              value={lib.keepOnPhone !== false}
+              onValueChange={setKeepOnPhone}
+              trackColor={{ true: C.accent, false: C.cardHi }}
+              thumbColor="#fff"
+            />
+          </View>
+          <Text style={s.sub}>Tu peux aussi choisir son par son (menu « ⋯ ») ou toute une playlist (bouton ⬇).</Text>
         </View>
 
         <View style={s.card}>

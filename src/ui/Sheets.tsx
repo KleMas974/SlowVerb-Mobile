@@ -20,6 +20,8 @@ import { deleteTrackFiles } from '../lib/importer';
 import { addToQueue, forgetTrack, playNext } from '../audio/player';
 import { TrackCover } from './Cover';
 import { C, themed } from './theme';
+import { isFromPC, isStreamedFromPC, removeFromPhone } from '../lib/pc';
+import { runPhoneDownload } from './useImport';
 
 type Sheet =
   | { kind: 'track'; trackId: string; playlistId?: string }
@@ -102,7 +104,13 @@ function TrackMenu({ trackId, playlistId }: { trackId: string; playlistId?: stri
       <Row icon="add-circle-outline" label="Ajouter à une playlist" onPress={() => setSheet({ kind: 'addTo', trackIds: [trackId] })} />
       <Row icon="play-skip-forward-outline" label="Lire ensuite" onPress={() => (playNext(trackId), close())} />
       <Row icon="list-outline" label="Ajouter à la file d'attente" onPress={() => (addToQueue(trackId), close())} />
-      {!isOnline(t) && (
+      {isFromPC(t) &&
+        (isStreamedFromPC(t) ? (
+          <Row icon="arrow-down-circle-outline" label="Télécharger sur l’iPhone (hors ligne)" onPress={() => (close(), runPhoneDownload([trackId]))} />
+        ) : (
+          <Row icon="cloud-outline" label="Retirer du téléphone (garder en streaming)" onPress={() => (close(), removeFromPhone([trackId]))} />
+        ))}
+      {(!isOnline(t) || isStreamedFromPC(t)) && (
         <>
           <Row icon="person-outline" label="Voir l'artiste" onPress={() => go(`/collection/${encodeURIComponent('artist:' + t.artist)}`)} />
           <Row icon="disc-outline" label="Voir l'album" onPress={() => go(`/collection/${encodeURIComponent('album:' + t.album)}`)} />

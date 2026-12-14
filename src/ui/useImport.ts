@@ -71,4 +71,18 @@ export async function runPendingLinks(pending: string[]) {
   if (n) setTimeout(() => set({ message: null }), 5000);
 }
 
+/** Copy streamed songs (from the PC) onto the phone so they play offline. */
+export async function runPhoneDownload(ids: string[]) {
+  if (st.busy) return;
+  set({ busy: true, done: 0, total: ids.length, message: null, label: 'Téléchargement sur l’iPhone…' });
+  try {
+    const { downloadToPhone } = await import('../lib/pc');
+    const n = await downloadToPhone(ids, (done, total, label) => set({ done, total, label }));
+    set({ busy: false, label: null, message: n ? `${n} titre${n > 1 ? 's' : ''} disponible${n > 1 ? 's' : ''} hors ligne` : 'Rien à télécharger' });
+  } catch (e) {
+    set({ busy: false, label: null, message: e instanceof Error ? e.message : String(e) });
+  }
+  setTimeout(() => set({ message: null }), 4000);
+}
+
 export const looksLikeLink = (s: string) => /^(https?:\/\/|www\.)\S+$/i.test(s.trim()) || /^[\w-]+(\.[\w-]+)+\/\S*$/.test(s.trim());

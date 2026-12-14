@@ -31,6 +31,8 @@ export const TrackRow = memo(function TrackRow({ track, active, liked, playlistI
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
           {liked && <Ionicons name="heart" size={11} color={C.accent} />}
+          {track.source === 'pc' && <Ionicons name="cloud-outline" size={12} color={C.sub} />}
+          {track.id.startsWith('pc:') && !track.source && <Ionicons name="arrow-down-circle" size={12} color={C.accent} />}
           <Text style={s.sub} numberOfLines={1}>
             {track.artist}
           </Text>

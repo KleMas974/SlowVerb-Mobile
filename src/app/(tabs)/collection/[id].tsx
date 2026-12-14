@@ -13,6 +13,8 @@ import { TrackRow } from '../../../ui/TrackRow';
 import { openConfirm, openPrompt } from '../../../ui/Sheets';
 import { BOTTOM_SPACE, EmptyState, IconButton } from '../../../ui/common';
 import { C, themed, colorsFor, fmtTotal } from '../../../ui/theme';
+import { isFromPC, isStreamedFromPC, removeFromPhone } from '../../../lib/pc';
+import { runPhoneDownload } from '../../../ui/useImport';
 
 export default function CollectionScreen() {
   const { id: raw } = useLocalSearchParams<{ id: string }>();
@@ -37,6 +39,16 @@ export default function CollectionScreen() {
   const [top] = col.kind === 'liked' ? ['#5b3cc4'] : colorsFor(col.title);
 
   const playAll = () => (isThis ? togglePlay() : playList(col.trackIds, 0, { sourceId: id, shuffle: false }));
+  // Songs that came through the PC: download them all for offline, or free the space again.
+  const pcTracks = col.trackIds.map((t) => lib.tracks[t]).filter(isFromPC);
+  const streamed = pcTracks.filter(isStreamedFromPC).map((t) => t.id);
+  const offline = pcTracks.length > 0 && streamed.length === 0;
+  const toggleOffline = () =>
+    offline
+      ? openConfirm('Retirer du téléphone ?', 'Les sons restent écoutables en streaming depuis ton PC (Wi-Fi ou 4G avec Tailscale).', 'Retirer', () =>
+          removeFromPhone(pcTracks.map((t) => t.id)),
+        )
+      : runPhoneDownload(streamed);
   const shuffleAll = () => playList(col.trackIds, 0, { sourceId: id, shuffle: true });
 
   return (
@@ -77,6 +89,10 @@ export default function CollectionScreen() {
             </Text>
             {col.trackIds.length > 0 && (
               <View style={s.actions}>
+                {pcTracks.length > 0 && (
+                  <IconButton icon={offline ? 'arrow-down-circle' : 'arrow-down-circle-outline'} size={30} color={offline ? C.accent : C.sub} onPress={toggleOffline} />
+                )}
+                <View style={{ flex: 1 }} />
                 <IconButton icon="shuffle" size={28} color={player.shuffle && isThis ? C.accent : C.sub} onPress={shuffleAll} />
                 <Pressable style={s.play} onPress={playAll}>
                   <Ionicons name={isThis && engine.playing ? 'pause' : 'play'} size={28} color={C.onAccent} style={{ marginLeft: isThis && engine.playing ? 0 : 3 }} />
