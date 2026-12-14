@@ -13,14 +13,16 @@ type Props = {
   playlistId?: string;
   index?: number; // show a number instead of the cover (albums)
   onPress: () => void;
+  onMenu?: () => void; // default: open the track menu
 };
 
-export const TrackRow = memo(function TrackRow({ track, active, liked, playlistId, index, onPress }: Props) {
+export const TrackRow = memo(function TrackRow({ track, active, liked, playlistId, index, onPress, onMenu }: Props) {
+  const menu = onMenu ?? (() => openTrackMenu(track.id, playlistId));
   return (
     <Pressable
       style={({ pressed }) => [s.row, pressed && { opacity: 0.6 }]}
       onPress={onPress}
-      onLongPress={() => openTrackMenu(track.id, playlistId)}
+      onLongPress={menu}
     >
       {index !== undefined ? <Text style={[s.num, active && { color: C.accent }]}>{index + 1}</Text> : <TrackCover track={track} size={48} radius={4} />}
       <View style={{ flex: 1 }}>
@@ -34,7 +36,7 @@ export const TrackRow = memo(function TrackRow({ track, active, liked, playlistI
           </Text>
         </View>
       </View>
-      <Pressable hitSlop={12} onPress={() => openTrackMenu(track.id, playlistId)}>
+      <Pressable hitSlop={12} onPress={menu}>
         <Ionicons name="ellipsis-horizontal" size={20} color={C.sub} />
       </Pressable>
     </Pressable>

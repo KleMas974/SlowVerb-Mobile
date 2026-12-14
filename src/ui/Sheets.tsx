@@ -5,7 +5,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import {
+  addToLibrary,
   addToPlaylist,
+  isOnline,
+  removeFromLibrary,
   createPlaylist,
   getLibrary,
   removeFromPlaylist,
@@ -81,6 +84,7 @@ function TrackMenu({ trackId, playlistId }: { trackId: string; playlistId?: stri
   const t = lib.tracks[trackId];
   if (!t) return null;
   const liked = lib.liked.includes(trackId);
+  const inLib = lib.trackOrder.includes(trackId);
   const go = (path: string) => {
     close();
     router.push(path as never);
@@ -98,9 +102,20 @@ function TrackMenu({ trackId, playlistId }: { trackId: string; playlistId?: stri
       <Row icon="add-circle-outline" label="Ajouter à une playlist" onPress={() => setSheet({ kind: 'addTo', trackIds: [trackId] })} />
       <Row icon="play-skip-forward-outline" label="Lire ensuite" onPress={() => (playNext(trackId), close())} />
       <Row icon="list-outline" label="Ajouter à la file d'attente" onPress={() => (addToQueue(trackId), close())} />
-      <Row icon="person-outline" label="Voir l'artiste" onPress={() => go(`/collection/${encodeURIComponent('artist:' + t.artist)}`)} />
-      <Row icon="disc-outline" label="Voir l'album" onPress={() => go(`/collection/${encodeURIComponent('album:' + t.album)}`)} />
+      {!isOnline(t) && (
+        <>
+          <Row icon="person-outline" label="Voir l'artiste" onPress={() => go(`/collection/${encodeURIComponent('artist:' + t.artist)}`)} />
+          <Row icon="disc-outline" label="Voir l'album" onPress={() => go(`/collection/${encodeURIComponent('album:' + t.album)}`)} />
+        </>
+      )}
       {playlistId && <Row icon="remove-circle-outline" label="Retirer de cette playlist" onPress={() => (removeFromPlaylist(playlistId, trackId), close())} />}
+      {isOnline(t) ? (
+        inLib ? (
+          <Row icon="remove-circle-outline" label="Retirer de la bibliothèque" onPress={() => (removeFromLibrary(trackId), close())} />
+        ) : (
+          <Row icon="library-outline" label="Ajouter à la bibliothèque" onPress={() => (addToLibrary(trackId), close())} />
+        )
+      ) : (
       <Row
         icon="trash-outline"
         danger
@@ -114,6 +129,7 @@ function TrackMenu({ trackId, playlistId }: { trackId: string; playlistId?: stri
           })
         }
       />
+      )}
     </View>
   );
 }

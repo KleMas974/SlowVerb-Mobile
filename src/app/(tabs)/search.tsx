@@ -1,21 +1,23 @@
 // Rechercher: instant search through titles, artists, albums and playlists.
-import { useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { groupBy, resolveCollection, useLibrary } from '../../lib/library';
 import { playList, usePlayer, currentTrack } from '../../audio/player';
-import { CollectionCover } from '../../ui/Cover';
+import { OnlineTrack, remember, searchAudius, trendingAudius } from '../../lib/audius';
+import { CollectionCover, TrackCover } from '../../ui/Cover';
 import { TrackRow } from '../../ui/TrackRow';
+import { openTrackMenu } from '../../ui/Sheets';
 import { BOTTOM_SPACE } from '../../ui/common';
 import { C, colorsFor } from '../../ui/theme';
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const open = (id: string) => router.push(`/collection/${encodeURIComponent(id)}`);
 
-type Item = { type: 'header'; label: string } | { type: 'track'; id: string } | { type: 'col'; id: string };
+type Item = { type: 'header'; label: string } | { type: 'track'; id: string } | { type: 'col'; id: string } | { type: 'online'; index: number };
 
 export default function Search() {
   const lib = useLibrary();
@@ -44,6 +46,49 @@ export default function Search() {
     return out;
   }, [q, lib]);
 
+  // ---------- online (Audius) ----------
+  const [online, setOnline] = useState<OnlineTrack[]>([]);
+  const [onlineState, setOnlineState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const [trending, setTrending] = useState<OnlineTrack[]>([]);
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    trendingAudius(ctl.signal).then(setTrending).catch(() => {});
+    return () => ctl.abort();
+  }, []);
+
+  useEffect(() => {
+    const query = q.trim();
+    setOnline([]);
+    if (query.length < 2) return setOnlineState('idle');
+    setOnlineState('loading');
+    const ctl = new AbortController();
+    const timer = setTimeout(() => {
+      searchAudius(query, ctl.signal)
+        .then((r) => {
+          setOnline(r);
+          setOnlineState('idle');
+        })
+        .catch((e) => {
+          if (e?.name !== 'AbortError') setOnlineState('error');
+        });
+    }, 450);
+    return () => {
+      clearTimeout(timer);
+      ctl.abort();
+    };
+  }, [q]);
+
+  const playOnline = (list: OnlineTrack[], i: number) => playList(remember(list), i);
+
+  const allItems = useMemo<Item[]>(() => {
+    if (!q.trim()) return [];
+    const out = [...items];
+    if (online.length || onlineState !== 'idle') out.push({ type: 'header', label: 'En ligne · gratuit (Audius)' });
+    online.forEach((t, i) => out.push({ type: 'online', index: i }));
+    return out;
+  }, [items, online, onlineState, q]);
+
   const trackIds = useMemo(() => items.filter((i) => i.type === 'track').map((i) => (i as { id: string }).id), [items]);
 
   const browse = useMemo(() => {
@@ -63,7 +108,7 @@ export default function Search() {
           <TextInput
             value={q}
             onChangeText={setQ}
-            placeholder="Titres, artistes, albums ou playlists"
+            placeholder="Que veux-tu écouter ?"
             placeholderTextColor="#666"
             style={s.input}
             autoCorrect={false}
@@ -75,13 +120,36 @@ export default function Search() {
 
       {q.trim() ? (
         <FlatList
-          data={items}
-          keyExtractor={(it, i) => (it.type === 'header' ? 'h' + it.label : it.id + i)}
+          key="results"
+          data={allItems}
+          keyExtractor={(it, i) => (it.type === 'header' ? 'h' + it.label : it.type === 'online' ? 'o' + online[it.index]?.id : it.id + i)}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: BOTTOM_SPACE }}
           keyboardDismissMode="on-drag"
-          ListEmptyComponent={<Text style={s.none}>Aucun résultat pour « {q} » dans ta bibliothèque.</Text>}
+          ListEmptyComponent={<Text style={s.none}>Aucun résultat pour « {q} ».</Text>}
+          ListFooterComponent={
+            onlineState === 'loading' ? (
+              <ActivityIndicator color={C.sub} style={{ marginTop: 16 }} />
+            ) : onlineState === 'error' ? (
+              <Text style={s.none}>Recherche en ligne indisponible (pas de connexion ?)</Text>
+            ) : undefined
+          }
           renderItem={({ item }) => {
             if (item.type === 'header') return <Text style={s.section}>{item.label}</Text>;
+            if (item.type === 'online') {
+              const t = online[item.index];
+              return (
+                <TrackRow
+                  track={t}
+                  active={cur?.id === t.id}
+                  liked={lib.liked.includes(t.id)}
+                  onPress={() => playOnline(online, item.index)}
+                  onMenu={() => {
+                    remember([t]);
+                    openTrackMenu(t.id);
+                  }}
+                />
+              );
+            }
             if (item.type === 'track') {
               const t = lib.tracks[item.id];
               return <TrackRow track={t} active={cur?.id === t.id} liked={lib.liked.includes(t.id)} onPress={() => playList(trackIds, trackIds.indexOf(t.id))} />;
@@ -105,10 +173,34 @@ export default function Search() {
         />
       ) : (
         <FlatList
+          key="browse"
           data={browse}
           numColumns={2}
           keyExtractor={(c) => c.id}
-          ListHeaderComponent={browse.length ? <Text style={[s.section, { marginTop: 18 }]}>Parcourir</Text> : undefined}
+          ListHeaderComponent={
+            <View>
+              {trending.length > 0 && (
+                <>
+                  <Text style={[s.section, { marginTop: 18 }]}>Tendances gratuites</Text>
+                  <Text style={s.hint}>Sons libres d'écoute publiés par les artistes sur Audius</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+                    {trending.map((t, i) => (
+                      <Pressable key={t.id} style={{ width: 130 }} onPress={() => playOnline(trending, i)}>
+                        <TrackCover track={t} size={130} />
+                        <Text style={s.cardTitle} numberOfLines={1}>
+                          {t.title}
+                        </Text>
+                        <Text style={s.colSub} numberOfLines={1}>
+                          {t.artist}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                </>
+              )}
+              {browse.length > 0 && <Text style={[s.section, { marginTop: 22 }]}>Parcourir</Text>}
+            </View>
+          }
           columnWrapperStyle={{ gap: 10 }}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: BOTTOM_SPACE, gap: 10 }}
           renderItem={({ item: c }) => {
@@ -138,6 +230,8 @@ const s = StyleSheet.create({
   input: { flex: 1, paddingVertical: 12, fontSize: 15, color: '#111' },
   section: { color: C.text, fontSize: 18, fontWeight: '800', marginTop: 20, marginBottom: 6 },
   none: { color: C.sub, textAlign: 'center', marginTop: 40 },
+  hint: { color: C.sub, fontSize: 12, marginTop: -2, marginBottom: 10 },
+  cardTitle: { color: C.text, fontSize: 13, fontWeight: '600', marginTop: 8 },
   colRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 7 },
   colTitle: { color: C.text, fontSize: 15, fontWeight: '500' },
   colSub: { color: C.sub, fontSize: 13, marginTop: 2 },

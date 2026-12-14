@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Tabs } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/build/layouts/Tabs';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -16,13 +17,16 @@ const TABS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap;
 
 function TabBar({ state, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
-  const activeName = state.routes[state.index]?.name;
+  const current = state.routes[state.index]?.name;
+  // Hidden screens (playlist / album / artist) keep the tab they were opened from highlighted.
+  const lastTab = useRef('index');
+  if (TABS.some((t) => t.name === current)) lastTab.current = current;
+  const activeName = lastTab.current;
   return (
     <LinearGradient colors={['rgba(11,11,16,0)', 'rgba(11,11,16,0.92)', C.bg]} locations={[0, 0.25, 0.5]} style={s.wrap}>
       <MiniPlayer />
       <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         {TABS.map((t) => {
-          // Hidden screens (collection) keep their parent tab highlighted.
           const on = activeName === t.name;
           return (
             <Pressable

@@ -10,9 +10,12 @@ export type Track = {
   album: string;
   duration: number; // seconds
   file: string; // native: file name inside <documents>/music ; web: blob/http URL
-  art?: string; // native: file name inside <documents>/art ; web: data URL
+  art?: string; // native: file name inside <documents>/art ; web: data URL ; online: https URL
   addedAt: number;
+  source?: 'local' | 'audius'; // undefined = local
 };
+
+export const isOnline = (t?: Track | null) => t?.source === 'audius';
 
 export type Playlist = {
   id: string;
@@ -70,6 +73,29 @@ export function addTracks(tracks: Track[]) {
   const all = { ...state.tracks };
   tracks.forEach((t) => (all[t.id] = t));
   set({ ...state, tracks: all, trackOrder: [...tracks.map((t) => t.id), ...state.trackOrder] });
+}
+
+/** Remember an online track so it can be played / liked / put in playlists,
+ *  without showing it in "Tous les titres" until it's added. */
+export function rememberTracks(ts: Track[]) {
+  const fresh = ts.filter((t) => !state.tracks[t.id]);
+  if (!fresh.length) return;
+  const tracks = { ...state.tracks };
+  fresh.forEach((t) => (tracks[t.id] = t));
+  set({ ...state, tracks });
+}
+
+export function inLibrary(id: string) {
+  return state.trackOrder.includes(id);
+}
+
+export function removeFromLibrary(id: string) {
+  set({ ...state, trackOrder: state.trackOrder.filter((x) => x !== id) });
+}
+
+export function addToLibrary(id: string) {
+  if (!state.tracks[id] || state.trackOrder.includes(id)) return;
+  set({ ...state, trackOrder: [id, ...state.trackOrder] });
 }
 
 export function updateTrack(id: string, patch: Partial<Pick<Track, 'title' | 'artist' | 'album'>>) {

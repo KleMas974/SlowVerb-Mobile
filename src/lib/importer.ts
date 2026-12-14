@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import { getAudioDuration } from 'react-native-audio-api';
-import { addTracks, newId, Track, UNKNOWN_ALBUM, UNKNOWN_ARTIST } from './library';
+import { addTracks, isOnline, newId, Track, UNKNOWN_ALBUM, UNKNOWN_ARTIST } from './library';
 import { guessFromFileName, readTags, Tags } from './tags';
 
 const musicDir = () => new Directory(Paths.document, 'music');
@@ -13,13 +13,13 @@ const artDir = () => new Directory(Paths.document, 'art');
 // Paths are stored relative to <documents>, because the absolute app folder
 // path on iOS can change between installs / re-signs.
 export function trackUri(t: Track) {
-  if (Platform.OS === 'web') return t.file;
+  if (Platform.OS === 'web' || isOnline(t)) return t.file;
   return new File(musicDir(), t.file).uri;
 }
 
 export function artUri(t?: Track | null) {
   if (!t?.art) return undefined;
-  if (Platform.OS === 'web') return t.art;
+  if (Platform.OS === 'web' || isOnline(t)) return t.art;
   return new File(artDir(), t.art).uri;
 }
 
@@ -117,7 +117,7 @@ async function importWeb(a: Incoming): Promise<Track> {
 }
 
 export function deleteTrackFiles(t: Track) {
-  if (Platform.OS === 'web') return;
+  if (Platform.OS === 'web' || isOnline(t)) return;
   try {
     const f = new File(musicDir(), t.file);
     if (f.exists) f.delete();
