@@ -4,12 +4,18 @@ name: iOS unsigned ipa
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'macOS runner (macos-15-intel when Apple Silicon Macs are busy)'
+        default: macos-latest
+        type: choice
+        options: [macos-latest, macos-15, macos-15-intel]
   push:
     tags: ['v*']
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
