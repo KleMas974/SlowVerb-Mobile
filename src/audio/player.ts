@@ -1,0 +1,184 @@
+// Queue on top of the SlowVerb engine: what's playing, what's next,
+// shuffle / repeat, and counting listens for the stats.
+import { useSyncExternalStore } from 'react';
+import { engine } from './engine';
+import { finishPlay, getLibrary, recordPlay, Track } from '../lib/library';
+import { artUri, trackUri } from '../lib/importer';
+
+export type Repeat = 'off' | 'all' | 'one';
+
+type PlayerState = {
+  queue: string[]; // track ids in play order
+  index: number;
+  sourceId: string | null; // collection the queue came from ("liked", "pl:x"…)
+  shuffle: boolean;
+  repeat: Repeat;
+  error: string | null;
+  version: number; // bumps on every change so React re-renders
+};
+
+let s: PlayerState = { queue: [], index: -1, sourceId: null, shuffle: false, repeat: 'off', error: null, version: 0 };
+let original: string[] = []; // queue order before shuffle
+const listeners = new Set<() => void>();
+
+function update(patch: Partial<PlayerState>) {
+  s = { ...s, ...patch, version: s.version + 1 };
+  listeners.forEach((l) => l());
+}
+engine.subscribe(() => update({}));
+
+export function usePlayer() {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => {
+        listeners.delete(cb);
+      };
+    },
+    () => s,
+  );
+}
+
+export function currentTrack(): Track | null {
+  const id = s.queue[s.index];
+  return (id && getLibrary().tracks[id]) || null;
+}
+
+// ---------- listen counting ----------
+let counted = false;
+setInterval(() => {
+  const t = currentTrack();
+  if (!t || counted || !engine.playing) return;
+  const need = Math.min(30, (engine.duration || t.duration || 60) / 2);
+  if (engine.position >= need) {
+    counted = true;
+    recordPlay(t.id, Math.round(engine.position));
+  }
+}, 1000);
+
+// Furthest point reached in the current song, saved as listened time.
+let furthest = 0;
+setInterval(() => {
+  if (engine.playing) furthest = Math.max(furthest, engine.position);
+}, 1000);
+
+function closeCurrentPlay(ended = false) {
+  const t = currentTrack();
+  if (t && counted) finishPlay(t.id, ended ? engine.duration : Math.max(furthest, engine.position));
+}
+
+// ---------- loading ----------
+async function loadIndex(i: number, autoplay = true) {
+  const id = s.queue[i];
+  const t = id ? getLibrary().tracks[id] : null;
+  if (!t) return;
+  closeCurrentPlay();
+  counted = false;
+  furthest = 0;
+  update({ index: i, error: null });
+  try {
+    const ok = await engine.load({ uri: trackUri(t), title: t.title, artist: t.artist, album: t.album, artwork: artUri(t) });
+    if (ok && autoplay) await engine.play();
+  } catch (e) {
+    update({ error: `Lecture impossible : ${t.title}` });
+    console.warn('load', e);
+  }
+}
+
+function shuffled(ids: string[], first?: string) {
+  const a = ids.filter((x) => x !== first);
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return first ? [first, ...a] : a;
+}
+
+// ---------- public API ----------
+/** Play a list of tracks starting at startIndex (or a random one when shuffling). */
+export function playList(ids: string[], startIndex = 0, opts: { sourceId?: string; shuffle?: boolean } = {}) {
+  if (!ids.length) return;
+  const shuffle = opts.shuffle ?? s.shuffle;
+  original = ids;
+  const start = opts.shuffle && startIndex === 0 ? ids[Math.floor(Math.random() * ids.length)] : ids[startIndex];
+  const queue = shuffle ? shuffled(ids, start) : ids;
+  update({ queue, sourceId: opts.sourceId ?? null, shuffle });
+  loadIndex(queue.indexOf(start));
+}
+
+export function togglePlay() {
+  if (!currentTrack()) return;
+  if (!engine.track && s.index >= 0) return loadIndex(s.index);
+  engine.toggle();
+}
+
+export function next(auto = false) {
+  if (!s.queue.length) return;
+  if (auto && s.repeat === 'one') return loadIndex(s.index);
+  let i = s.index + 1;
+  if (i >= s.queue.length) {
+    if (s.repeat === 'off' && auto) return; // end of the queue
+    i = 0;
+  }
+  loadIndex(i);
+}
+
+export function previous() {
+  if (!s.queue.length) return;
+  if (engine.position > 3 || s.index === 0) return engine.seek(0);
+  loadIndex(s.index - 1);
+}
+
+export function playAt(i: number) {
+  if (i >= 0 && i < s.queue.length) loadIndex(i);
+}
+
+export function toggleShuffle() {
+  const cur = s.queue[s.index];
+  if (!s.shuffle) {
+    original = s.queue;
+    const q = shuffled(s.queue, cur);
+    update({ shuffle: true, queue: q, index: cur ? 0 : -1 });
+  } else {
+    const q = original.length ? original : s.queue;
+    update({ shuffle: false, queue: q, index: cur ? q.indexOf(cur) : -1 });
+  }
+}
+
+export function cycleRepeat() {
+  update({ repeat: s.repeat === 'off' ? 'all' : s.repeat === 'all' ? 'one' : 'off' });
+}
+
+/** Insert right after the current song. */
+export function playNext(id: string) {
+  if (s.index < 0) return playList([id], 0);
+  const q = s.queue.filter((x, i) => x !== id || i === s.index);
+  const at = q.indexOf(s.queue[s.index]) + 1;
+  q.splice(at, 0, id);
+  update({ queue: q, index: at - 1 });
+}
+
+export function addToQueue(id: string) {
+  if (s.index < 0) return playList([id], 0);
+  update({ queue: [...s.queue, id] });
+}
+
+/** Call after a track is deleted from the library. */
+export function forgetTrack(id: string) {
+  const cur = s.queue[s.index];
+  const q = s.queue.filter((x) => x !== id);
+  original = original.filter((x) => x !== id);
+  if (cur !== id) return update({ queue: q, index: cur ? q.indexOf(cur) : -1 });
+  // The song playing was deleted: move on to the next one, paused.
+  engine.pause();
+  const i = Math.min(s.index, q.length - 1);
+  update({ queue: q, index: i });
+  if (i >= 0) loadIndex(i, false);
+}
+
+engine.onEnded = () => {
+  closeCurrentPlay(true);
+  next(true);
+};
+engine.onNext = () => next();
+engine.onPrevious = () => previous();

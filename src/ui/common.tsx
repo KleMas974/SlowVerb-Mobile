@@ -1,0 +1,81 @@
+// Small shared building blocks for the screens.
+import { ReactNode } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { C } from './theme';
+import { runImport, useImportState } from './useImport';
+
+// Room for the floating mini player + tab bar.
+export const BOTTOM_SPACE = 170;
+
+export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
+  return (
+    <View style={s.section}>
+      <Text style={s.sectionText}>{children}</Text>
+      {right}
+    </View>
+  );
+}
+
+export function Chip({ label, on, onPress }: { label: string; on?: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={[s.chip, on && { backgroundColor: C.accent, borderColor: C.accent }]}>
+      <Text style={[s.chipText, on && { color: C.bg }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function IconButton({ icon, onPress, size = 24, color = C.text }: { icon: keyof typeof Ionicons.glyphMap; onPress: () => void; size?: number; color?: string }) {
+  return (
+    <Pressable hitSlop={10} onPress={onPress} style={({ pressed }) => pressed && { opacity: 0.5 }}>
+      <Ionicons name={icon} size={size} color={color} />
+    </Pressable>
+  );
+}
+
+export function ImportButton({ compact }: { compact?: boolean }) {
+  const st = useImportState();
+  if (compact) return st.busy ? <ActivityIndicator color={C.text} /> : <IconButton icon="add" size={28} onPress={runImport} />;
+  return (
+    <Pressable style={s.cta} onPress={runImport} disabled={st.busy}>
+      {st.busy ? <ActivityIndicator color={C.bg} /> : <Ionicons name="add" size={20} color={C.bg} />}
+      <Text style={s.ctaText}>{st.busy ? `Import… ${st.done}/${st.total || '?'}` : 'Importer des musiques'}</Text>
+    </Pressable>
+  );
+}
+
+/** Toast shown after an import finishes. */
+export function ImportToast() {
+  const st = useImportState();
+  if (!st.message && !st.busy) return null;
+  return (
+    <View style={s.toast} pointerEvents="none">
+      <Text style={s.toastText}>{st.busy ? `Import en cours… ${st.done}/${st.total || '?'}` : st.message}</Text>
+    </View>
+  );
+}
+
+export function EmptyState({ icon, title, text, action }: { icon: keyof typeof Ionicons.glyphMap; title: string; text: string; action?: ReactNode }) {
+  return (
+    <View style={s.empty}>
+      <Ionicons name={icon} size={48} color={C.mute} />
+      <Text style={s.emptyTitle}>{title}</Text>
+      <Text style={s.emptyText}>{text}</Text>
+      {action}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  section: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 26, marginBottom: 12 },
+  sectionText: { color: C.text, fontSize: 21, fontWeight: '800' },
+  chip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.card },
+  chipText: { color: C.text, fontSize: 13, fontWeight: '600' },
+  cta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: C.accent, borderRadius: 24, paddingVertical: 13, paddingHorizontal: 22, alignSelf: 'center' },
+  ctaText: { color: C.bg, fontWeight: '800', fontSize: 15 },
+  toast: { position: 'absolute', top: 60, alignSelf: 'center', backgroundColor: C.cardHi, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: C.line },
+  toastText: { color: C.text, fontWeight: '600' },
+  empty: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 24, gap: 10 },
+  emptyTitle: { color: C.text, fontSize: 19, fontWeight: '800', textAlign: 'center' },
+  emptyText: { color: C.sub, textAlign: 'center', marginBottom: 12, lineHeight: 20 },
+});

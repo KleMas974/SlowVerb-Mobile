@@ -1,0 +1,119 @@
+// Playlist / album / artist / liked songs screen.
+import { useMemo } from 'react';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { router, useLocalSearchParams } from 'expo-router';
+import { deletePlaylist, renamePlaylist, resolveCollection, useLibrary } from '../../../lib/library';
+import { engine } from '../../../audio/engine';
+import { currentTrack, playList, togglePlay, usePlayer } from '../../../audio/player';
+import { CollectionCover } from '../../../ui/Cover';
+import { TrackRow } from '../../../ui/TrackRow';
+import { openConfirm, openPrompt } from '../../../ui/Sheets';
+import { BOTTOM_SPACE, EmptyState, IconButton } from '../../../ui/common';
+import { C, colorsFor, fmtTotal } from '../../../ui/theme';
+
+export default function CollectionScreen() {
+  const { id: raw } = useLocalSearchParams<{ id: string }>();
+  const id = decodeURIComponent(String(raw));
+  const lib = useLibrary();
+  const player = usePlayer();
+  const insets = useSafeAreaInsets();
+  const col = useMemo(() => resolveCollection(lib, id), [lib, id]);
+  const cur = currentTrack();
+
+  if (!col) {
+    return (
+      <View style={{ flex: 1, paddingTop: insets.top + 40 }}>
+        <EmptyState icon="alert-circle-outline" title="Introuvable" text="Cette playlist n'existe plus." />
+      </View>
+    );
+  }
+
+  const playlistId = col.kind === 'playlist' ? id.slice(3) : undefined;
+  const isThis = player.sourceId === id && !!cur && col.trackIds.includes(cur.id);
+  const total = col.trackIds.reduce((sum, t) => sum + (lib.tracks[t]?.duration ?? 0), 0);
+  const [top] = col.kind === 'liked' ? ['#5b3cc4'] : colorsFor(col.title);
+
+  const playAll = () => (isThis ? togglePlay() : playList(col.trackIds, 0, { sourceId: id, shuffle: false }));
+  const shuffleAll = () => playList(col.trackIds, 0, { sourceId: id, shuffle: true });
+
+  return (
+    <View style={{ flex: 1 }}>
+      <FlatList
+        data={col.trackIds}
+        keyExtractor={(t) => t}
+        contentContainerStyle={{ paddingBottom: BOTTOM_SPACE }}
+        ListHeaderComponent={
+          <LinearGradient colors={[top, C.bg]} style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 8 }}>
+            <View style={s.nav}>
+              <IconButton icon="chevron-back" size={28} onPress={() => (router.canGoBack() ? router.back() : router.replace('/library'))} />
+              {playlistId && (
+                <View style={{ flexDirection: 'row', gap: 20 }}>
+                  <IconButton icon="pencil" size={20} onPress={() => openPrompt('Renommer la playlist', 'Renommer', (n) => renamePlaylist(playlistId, n), col.title)} />
+                  <IconButton
+                    icon="trash-outline"
+                    size={20}
+                    onPress={() =>
+                      openConfirm('Supprimer la playlist ?', `« ${col.title} » sera supprimée. Les titres restent dans ta bibliothèque.`, 'Supprimer', () => {
+                        deletePlaylist(playlistId);
+                        router.back();
+                      })
+                    }
+                  />
+                </View>
+              )}
+            </View>
+            <View style={{ alignItems: 'center', marginTop: 8 }}>
+              <View style={s.shadow}>
+                <CollectionCover col={col} lib={lib} size={220} radius={col.kind === 'artist' ? 110 : 4} />
+              </View>
+            </View>
+            <Text style={s.title}>{col.title}</Text>
+            <Text style={s.meta}>
+              {col.subtitle} · {col.trackIds.length} titre{col.trackIds.length > 1 ? 's' : ''}
+              {total > 0 ? ` · ${fmtTotal(total)}` : ''}
+            </Text>
+            {col.trackIds.length > 0 && (
+              <View style={s.actions}>
+                <IconButton icon="shuffle" size={28} color={player.shuffle && isThis ? C.accent : C.sub} onPress={shuffleAll} />
+                <Pressable style={s.play} onPress={playAll}>
+                  <Ionicons name={isThis && engine.playing ? 'pause' : 'play'} size={28} color={C.bg} style={{ marginLeft: isThis && engine.playing ? 0 : 3 }} />
+                </Pressable>
+              </View>
+            )}
+          </LinearGradient>
+        }
+        ListEmptyComponent={
+          <EmptyState
+            icon="musical-notes-outline"
+            title={col.kind === 'liked' ? 'Pas encore de titres likés' : 'Playlist vide'}
+            text={col.kind === 'liked' ? 'Appuie sur le cœur d\'un titre pour le retrouver ici.' : 'Ajoute des titres avec le bouton « ⋯ » à côté d\'un son.'}
+          />
+        }
+        renderItem={({ item, index }) => (
+          <View style={{ paddingHorizontal: 16 }}>
+            <TrackRow
+              track={lib.tracks[item]}
+              index={col.kind === 'album' ? index : undefined}
+              active={cur?.id === item}
+              liked={lib.liked.includes(item)}
+              playlistId={playlistId}
+              onPress={() => playList(col.trackIds, index, { sourceId: id })}
+            />
+          </View>
+        )}
+      />
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  nav: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', height: 44 },
+  shadow: { shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 20, shadowOffset: { width: 0, height: 8 }, elevation: 12 },
+  title: { color: C.text, fontSize: 26, fontWeight: '800', marginTop: 18 },
+  meta: { color: C.sub, fontSize: 13, marginTop: 6 },
+  actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 22, marginTop: 6 },
+  play: { width: 56, height: 56, borderRadius: 28, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
+});

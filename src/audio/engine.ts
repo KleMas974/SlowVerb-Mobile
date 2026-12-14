@@ -16,7 +16,7 @@ import {
 import { Platform } from 'react-native';
 import { DEFAULT_FX, FxParams } from './presets';
 
-export type Track = { uri: string; title: string; artist?: string };
+export type Track = { uri: string; title: string; artist?: string; album?: string; artwork?: string };
 
 type Listener = () => void;
 
@@ -41,6 +41,12 @@ class SlowVerbEngine {
   fx: FxParams = { ...DEFAULT_FX };
   track: Track | null = null;
   playing = false;
+  loading = false;
+  private loadToken = 0;
+  // Hooks for the queue (player.ts).
+  onEnded: (() => void) | null = null;
+  onNext: (() => void) | null = null;
+  onPrevious: (() => void) | null = null;
   // Position in the song (seconds of the original file), tracked against ctx time.
   private offset = 0;
   private startedAt = 0;
@@ -103,16 +109,28 @@ class SlowVerbEngine {
     return c;
   }
 
-  async load(track: Track) {
+  /** Resolves true when this track is ready, false if a newer load() replaced it. */
+  async load(track: Track): Promise<boolean> {
     const c = this.ensureContext();
+    const token = ++this.loadToken;
     this.stopSource();
     this.playing = false;
     this.offset = 0;
     this.track = track;
     this.buffer = null;
+    this.loading = true;
     this.emit();
-    this.buffer = await c.decodeAudioData(track.uri);
-    this.emit();
+    try {
+      const buf = await c.decodeAudioData(track.uri);
+      if (token !== this.loadToken) return false;
+      this.buffer = buf;
+      return true;
+    } finally {
+      if (token === this.loadToken) {
+        this.loading = false;
+        this.emit();
+      }
+    }
   }
 
   async play() {
@@ -187,6 +205,7 @@ class SlowVerbEngine {
       this.offset = this.duration;
       this.updateNotification();
       this.emit();
+      this.onEnded?.();
     };
     this.offset = at;
     this.startedAt = c.currentTime;
@@ -254,14 +273,17 @@ class SlowVerbEngine {
         PlaybackNotificationManager.addEventListener('playbackNotificationPause', () => this.pause());
         PlaybackNotificationManager.addEventListener('playbackNotificationSeekTo', (e) => this.seek(e.value));
         PlaybackNotificationManager.addEventListener('playbackNotificationSkipForward', (e) => this.seek(this.position + e.value));
-        PlaybackNotificationManager.addEventListener('playbackNotificationSkipBackward', (e) => this.seek(this.position - e.value));
+        PlaybackNotificationManager.addEventListener('playbackNotificationNextTrack', () => this.onNext?.());
+        PlaybackNotificationManager.addEventListener('playbackNotificationPreviousTrack', () => this.onPrevious?.());
         await PlaybackNotificationManager.enableControl('seekTo', true);
-        await PlaybackNotificationManager.enableControl('skipForward', true);
-        await PlaybackNotificationManager.enableControl('skipBackward', true);
+        await PlaybackNotificationManager.enableControl('nextTrack', true);
+        await PlaybackNotificationManager.enableControl('previousTrack', true);
       }
       await PlaybackNotificationManager.show({
         title: this.track.title,
         artist: this.track.artist ?? 'SlowVerb',
+        album: this.track.album,
+        artwork: this.track.artwork,
         duration: this.duration,
         elapsedTime: this.position,
         speed: this.playing ? this.fx.speed : 0,

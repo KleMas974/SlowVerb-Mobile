@@ -1,0 +1,196 @@
+// App-wide bottom sheets: track options, "add to playlist", text prompt, confirm.
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
+import {
+  addToPlaylist,
+  createPlaylist,
+  getLibrary,
+  removeFromPlaylist,
+  removeTrack,
+  toggleLike,
+  useLibrary,
+} from '../lib/library';
+import { deleteTrackFiles } from '../lib/importer';
+import { addToQueue, forgetTrack, playNext } from '../audio/player';
+import { TrackCover } from './Cover';
+import { C } from './theme';
+
+type Sheet =
+  | { kind: 'track'; trackId: string; playlistId?: string }
+  | { kind: 'addTo'; trackIds: string[] }
+  | { kind: 'prompt'; title: string; initial?: string; confirm: string; onSubmit: (v: string) => void }
+  | { kind: 'confirm'; title: string; message: string; confirm: string; onConfirm: () => void }
+  | null;
+
+let current: Sheet = null;
+const subs = new Set<() => void>();
+const setSheet = (s: Sheet) => {
+  current = s;
+  subs.forEach((f) => f());
+};
+
+export const openTrackMenu = (trackId: string, playlistId?: string) => setSheet({ kind: 'track', trackId, playlistId });
+export const openAddTo = (trackIds: string[]) => setSheet({ kind: 'addTo', trackIds });
+export const openPrompt = (title: string, confirm: string, onSubmit: (v: string) => void, initial?: string) =>
+  setSheet({ kind: 'prompt', title, confirm, onSubmit, initial });
+export const openConfirm = (title: string, message: string, confirm: string, onConfirm: () => void) =>
+  setSheet({ kind: 'confirm', title, message, confirm, onConfirm });
+const close = () => setSheet(null);
+
+export function Sheets() {
+  const sheet = useSyncExternalStore(
+    (cb) => {
+      subs.add(cb);
+      return () => {
+        subs.delete(cb);
+      };
+    },
+    () => current,
+  );
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={!!sheet} transparent animationType="fade" onRequestClose={close}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={close} />
+        <View style={[s.sheet, { paddingBottom: insets.bottom + 12 }]}>
+          <View style={s.grabber} />
+          {sheet?.kind === 'track' && <TrackMenu trackId={sheet.trackId} playlistId={sheet.playlistId} />}
+          {sheet?.kind === 'addTo' && <AddTo trackIds={sheet.trackIds} />}
+          {sheet?.kind === 'prompt' && <Prompt {...sheet} />}
+          {sheet?.kind === 'confirm' && <Confirm {...sheet} />}
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+function Row({ icon, label, onPress, danger }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; danger?: boolean }) {
+  return (
+    <Pressable style={({ pressed }) => [s.row, pressed && { backgroundColor: C.cardHi }]} onPress={onPress}>
+      <Ionicons name={icon} size={22} color={danger ? C.danger : C.sub} />
+      <Text style={[s.rowText, danger && { color: C.danger }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function TrackMenu({ trackId, playlistId }: { trackId: string; playlistId?: string }) {
+  const lib = useLibrary();
+  const t = lib.tracks[trackId];
+  if (!t) return null;
+  const liked = lib.liked.includes(trackId);
+  const go = (path: string) => {
+    close();
+    router.push(path as never);
+  };
+  return (
+    <View>
+      <View style={s.head}>
+        <TrackCover track={t} size={48} />
+        <View style={{ flex: 1 }}>
+          <Text style={s.headTitle} numberOfLines={1}>{t.title}</Text>
+          <Text style={s.headSub} numberOfLines={1}>{t.artist}</Text>
+        </View>
+      </View>
+      <Row icon={liked ? 'heart' : 'heart-outline'} label={liked ? 'Retirer des titres likés' : 'Ajouter aux titres likés'} onPress={() => (toggleLike(trackId), close())} />
+      <Row icon="add-circle-outline" label="Ajouter à une playlist" onPress={() => setSheet({ kind: 'addTo', trackIds: [trackId] })} />
+      <Row icon="play-skip-forward-outline" label="Lire ensuite" onPress={() => (playNext(trackId), close())} />
+      <Row icon="list-outline" label="Ajouter à la file d'attente" onPress={() => (addToQueue(trackId), close())} />
+      <Row icon="person-outline" label="Voir l'artiste" onPress={() => go(`/collection/${encodeURIComponent('artist:' + t.artist)}`)} />
+      <Row icon="disc-outline" label="Voir l'album" onPress={() => go(`/collection/${encodeURIComponent('album:' + t.album)}`)} />
+      {playlistId && <Row icon="remove-circle-outline" label="Retirer de cette playlist" onPress={() => (removeFromPlaylist(playlistId, trackId), close())} />}
+      <Row
+        icon="trash-outline"
+        danger
+        label="Supprimer de la bibliothèque"
+        onPress={() =>
+          openConfirm('Supprimer ce titre ?', `« ${t.title} » sera retiré de l'app et de toutes les playlists.`, 'Supprimer', () => {
+            const track = getLibrary().tracks[trackId];
+            forgetTrack(trackId);
+            removeTrack(trackId);
+            if (track) deleteTrackFiles(track);
+          })
+        }
+      />
+    </View>
+  );
+}
+
+function AddTo({ trackIds }: { trackIds: string[] }) {
+  const lib = useLibrary();
+  return (
+    <View>
+      <Text style={s.sheetTitle}>Ajouter à une playlist</Text>
+      <Row
+        icon="add"
+        label="Nouvelle playlist"
+        onPress={() => openPrompt('Nom de la playlist', 'Créer', (name) => createPlaylist(name, trackIds))}
+      />
+      <ScrollView style={{ maxHeight: 360 }}>
+        {lib.playlists.map((p) => (
+          <Row key={p.id} icon="musical-notes-outline" label={`${p.name}  ·  ${p.trackIds.length}`} onPress={() => (addToPlaylist(p.id, trackIds), close())} />
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+function Prompt({ title, initial, confirm, onSubmit }: { title: string; initial?: string; confirm: string; onSubmit: (v: string) => void }) {
+  const [v, setV] = useState(initial ?? '');
+  useEffect(() => setV(initial ?? ''), [initial]);
+  const submit = () => {
+    if (!v.trim()) return;
+    close();
+    onSubmit(v.trim());
+  };
+  return (
+    <View style={{ paddingHorizontal: 20 }}>
+      <Text style={s.sheetTitle}>{title}</Text>
+      <TextInput
+        value={v}
+        onChangeText={setV}
+        autoFocus
+        placeholder="Ma playlist"
+        placeholderTextColor={C.mute}
+        style={s.input}
+        onSubmitEditing={submit}
+        returnKeyType="done"
+      />
+      <Pressable style={[s.cta, !v.trim() && { opacity: 0.4 }]} onPress={submit}>
+        <Text style={s.ctaText}>{confirm}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function Confirm({ title, message, confirm, onConfirm }: { title: string; message: string; confirm: string; onConfirm: () => void }) {
+  return (
+    <View style={{ paddingHorizontal: 20 }}>
+      <Text style={s.sheetTitle}>{title}</Text>
+      <Text style={{ color: C.sub, textAlign: 'center', marginBottom: 18 }}>{message}</Text>
+      <Pressable style={[s.cta, { backgroundColor: C.danger }]} onPress={() => (close(), onConfirm())}>
+        <Text style={s.ctaText}>{confirm}</Text>
+      </Pressable>
+      <Pressable style={[s.cta, { backgroundColor: 'transparent' }]} onPress={close}>
+        <Text style={[s.ctaText, { color: C.sub }]}>Annuler</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' },
+  sheet: { backgroundColor: C.bgElevated, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingTop: 8 },
+  grabber: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: C.line, marginBottom: 10 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: C.line, marginBottom: 4 },
+  headTitle: { color: C.text, fontSize: 15, fontWeight: '700' },
+  headSub: { color: C.sub, fontSize: 13, marginTop: 2 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 20, paddingVertical: 13 },
+  rowText: { color: C.text, fontSize: 15 },
+  sheetTitle: { color: C.text, fontSize: 17, fontWeight: '700', textAlign: 'center', marginVertical: 12 },
+  input: { backgroundColor: C.card, color: C.text, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, marginBottom: 14 },
+  cta: { backgroundColor: C.accent, borderRadius: 24, paddingVertical: 13, alignItems: 'center', marginBottom: 8 },
+  ctaText: { color: '#0b0b10', fontWeight: '800', fontSize: 15 },
+});

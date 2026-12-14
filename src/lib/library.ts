@@ -1,0 +1,170 @@
+// The music library: tracks, playlists, likes and listening history.
+// A tiny observable store, persisted as JSON (see storage.ts).
+import { useSyncExternalStore } from 'react';
+import { loadJSON, saveJSON } from './storage';
+
+export type Track = {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number; // seconds
+  file: string; // native: file name inside <documents>/music ; web: blob/http URL
+  art?: string; // native: file name inside <documents>/art ; web: data URL
+  addedAt: number;
+};
+
+export type Playlist = {
+  id: string;
+  name: string;
+  trackIds: string[];
+  createdAt: number;
+  updatedAt: number;
+};
+
+// One entry per listen (counted after 30 s or half the song).
+export type Play = { trackId: string; at: number; seconds: number };
+
+type State = {
+  version: 1;
+  tracks: Record<string, Track>;
+  trackOrder: string[]; // newest first
+  playlists: Playlist[];
+  liked: string[]; // newest first
+  plays: Play[];
+};
+
+const EMPTY: State = { version: 1, tracks: {}, trackOrder: [], playlists: [], liked: [], plays: [] };
+
+let state: State = { ...EMPTY, ...(loadJSON<State>() ?? {}) };
+const listeners = new Set<() => void>();
+
+function set(next: State) {
+  state = next;
+  saveJSON(state);
+  listeners.forEach((l) => l());
+}
+
+export function getLibrary() {
+  return state;
+}
+
+const subscribe = (cb: () => void) => {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+};
+
+// Returns the whole (immutable) state; derive lists with useMemo in components.
+export function useLibrary(): State {
+  return useSyncExternalStore(subscribe, getLibrary);
+}
+
+export type LibraryState = State;
+
+export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+// ---------- Tracks ----------
+export function addTracks(tracks: Track[]) {
+  const all = { ...state.tracks };
+  tracks.forEach((t) => (all[t.id] = t));
+  set({ ...state, tracks: all, trackOrder: [...tracks.map((t) => t.id), ...state.trackOrder] });
+}
+
+export function updateTrack(id: string, patch: Partial<Pick<Track, 'title' | 'artist' | 'album'>>) {
+  const t = state.tracks[id];
+  if (!t) return;
+  set({ ...state, tracks: { ...state.tracks, [id]: { ...t, ...patch } } });
+}
+
+export function removeTrack(id: string) {
+  const { [id]: _gone, ...rest } = state.tracks;
+  set({
+    ...state,
+    tracks: rest,
+    trackOrder: state.trackOrder.filter((x) => x !== id),
+    liked: state.liked.filter((x) => x !== id),
+    playlists: state.playlists.map((p) => ({ ...p, trackIds: p.trackIds.filter((x) => x !== id) })),
+    // plays are kept so the stats don't change after a cleanup
+  });
+}
+
+// ---------- Likes ----------
+export function toggleLike(id: string) {
+  const liked = state.liked.includes(id) ? state.liked.filter((x) => x !== id) : [id, ...state.liked];
+  set({ ...state, liked });
+}
+
+// ---------- Playlists ----------
+export function createPlaylist(name: string, trackIds: string[] = []) {
+  const p: Playlist = { id: newId(), name: name.trim() || 'Ma playlist', trackIds, createdAt: Date.now(), updatedAt: Date.now() };
+  set({ ...state, playlists: [p, ...state.playlists] });
+  return p;
+}
+
+function editPlaylist(id: string, fn: (p: Playlist) => Playlist) {
+  set({ ...state, playlists: state.playlists.map((p) => (p.id === id ? { ...fn(p), updatedAt: Date.now() } : p)) });
+}
+
+export function renamePlaylist(id: string, name: string) {
+  editPlaylist(id, (p) => ({ ...p, name: name.trim() || p.name }));
+}
+
+export function addToPlaylist(id: string, trackIds: string[]) {
+  editPlaylist(id, (p) => ({ ...p, trackIds: [...p.trackIds, ...trackIds.filter((t) => !p.trackIds.includes(t))] }));
+}
+
+export function removeFromPlaylist(id: string, trackId: string) {
+  editPlaylist(id, (p) => ({ ...p, trackIds: p.trackIds.filter((t) => t !== trackId) }));
+}
+
+export function deletePlaylist(id: string) {
+  set({ ...state, playlists: state.playlists.filter((p) => p.id !== id) });
+}
+
+// ---------- History ----------
+export function recordPlay(trackId: string, seconds: number) {
+  set({ ...state, plays: [...state.plays, { trackId, at: Date.now(), seconds }] });
+}
+
+/** Raise the listened time of the latest play of this track (when the song is left / ends). */
+export function finishPlay(trackId: string, seconds: number) {
+  const i = state.plays.length - 1;
+  const last = state.plays[i];
+  if (!last || last.trackId !== trackId || seconds <= last.seconds) return;
+  const plays = state.plays.slice();
+  plays[i] = { ...last, seconds: Math.round(seconds) };
+  set({ ...state, plays });
+}
+
+// ---------- Collections (what a list screen shows) ----------
+// id formats: "liked", "all", "pl:<playlistId>", "artist:<name>", "album:<name>"
+export type Collection = { id: string; kind: 'liked' | 'all' | 'playlist' | 'artist' | 'album'; title: string; subtitle: string; trackIds: string[] };
+
+export function resolveCollection(s: State, id: string): Collection | null {
+  if (id === 'liked') return { id, kind: 'liked', title: 'Titres likés', subtitle: 'Playlist', trackIds: s.liked.filter((t) => s.tracks[t]) };
+  if (id === 'all') return { id, kind: 'all', title: 'Tous les titres', subtitle: 'Bibliothèque', trackIds: s.trackOrder };
+  const [kind, ...rest] = id.split(':');
+  const key = rest.join(':');
+  if (kind === 'pl') {
+    const p = s.playlists.find((x) => x.id === key);
+    return p ? { id, kind: 'playlist', title: p.name, subtitle: 'Playlist', trackIds: p.trackIds.filter((t) => s.tracks[t]) } : null;
+  }
+  if (kind === 'artist') return { id, kind: 'artist', title: key, subtitle: 'Artiste', trackIds: s.trackOrder.filter((t) => s.tracks[t].artist === key) };
+  if (kind === 'album') return { id, kind: 'album', title: key, subtitle: 'Album', trackIds: s.trackOrder.filter((t) => s.tracks[t].album === key) };
+  return null;
+}
+
+export function groupBy(s: State, field: 'artist' | 'album') {
+  const m = new Map<string, string[]>();
+  for (const id of s.trackOrder) {
+    const k = s.tracks[id][field];
+    if (!m.has(k)) m.set(k, []);
+    m.get(k)!.push(id);
+  }
+  return [...m.entries()].map(([name, ids]) => ({ name, ids })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+}
+
+export const UNKNOWN_ARTIST = 'Artiste inconnu';
+export const UNKNOWN_ALBUM = 'Album inconnu';

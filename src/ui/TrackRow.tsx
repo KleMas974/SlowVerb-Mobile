@@ -1,0 +1,49 @@
+import { memo } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Track } from '../lib/library';
+import { TrackCover } from './Cover';
+import { openTrackMenu } from './Sheets';
+import { C } from './theme';
+
+type Props = {
+  track: Track;
+  active?: boolean;
+  liked?: boolean;
+  playlistId?: string;
+  index?: number; // show a number instead of the cover (albums)
+  onPress: () => void;
+};
+
+export const TrackRow = memo(function TrackRow({ track, active, liked, playlistId, index, onPress }: Props) {
+  return (
+    <Pressable
+      style={({ pressed }) => [s.row, pressed && { opacity: 0.6 }]}
+      onPress={onPress}
+      onLongPress={() => openTrackMenu(track.id, playlistId)}
+    >
+      {index !== undefined ? <Text style={[s.num, active && { color: C.accent }]}>{index + 1}</Text> : <TrackCover track={track} size={48} radius={4} />}
+      <View style={{ flex: 1 }}>
+        <Text style={[s.title, active && { color: C.accent }]} numberOfLines={1}>
+          {track.title}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
+          {liked && <Ionicons name="heart" size={11} color={C.accent} />}
+          <Text style={s.sub} numberOfLines={1}>
+            {track.artist}
+          </Text>
+        </View>
+      </View>
+      <Pressable hitSlop={12} onPress={() => openTrackMenu(track.id, playlistId)}>
+        <Ionicons name="ellipsis-horizontal" size={20} color={C.sub} />
+      </Pressable>
+    </Pressable>
+  );
+});
+
+const s = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 7 },
+  num: { width: 28, textAlign: 'center', color: C.sub, fontSize: 15 },
+  title: { color: C.text, fontSize: 15, fontWeight: '500' },
+  sub: { color: C.sub, fontSize: 13, flexShrink: 1 },
+});
