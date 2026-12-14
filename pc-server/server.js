@@ -376,8 +376,10 @@ const publicJob = (j) => ({
 });
 
 // ---------- HTTP ----------
-// Only answer devices on the home network.
-const isLocal = (ip) => /^(::1|127\.|::ffff:127\.|10\.|::ffff:10\.|192\.168\.|::ffff:192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::ffff:172\.(1[6-9]|2\d|3[01])\.|fe80:|fd)/i.test(ip || '');
+// Only answer devices on the home network, or her phone through Tailscale (100.64.0.0/10, private tunnel).
+const isLocal = (ip) =>
+  /^(::1|127\.|::ffff:127\.|10\.|::ffff:10\.|192\.168\.|::ffff:192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::ffff:172\.(1[6-9]|2\d|3[01])\.|fe80:|fd)/i.test(ip || '') ||
+  /^(::ffff:)?100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip || '');
 
 function send(res, code, body, type = 'application/json') {
   res.writeHead(code, { 'Content-Type': type, 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type' });

@@ -89,6 +89,10 @@ export default function PCScreen() {
         <View style={s.card}>
           <Text style={s.title}>Adresse à la main</Text>
           <Text style={s.sub}>Elle s’affiche dans la fenêtre SlowVerb PC (ex. 192.168.1.73:47800).</Text>
+          <Text style={s.sub}>
+            Pour ajouter des sons depuis l’extérieur (4G) : installe Tailscale sur le PC et sur l’iPhone (même compte), puis mets ici
+            l’adresse Tailscale du PC (elle commence par 100.). Ça marche alors partout, tant que le PC est allumé.
+          </Text>
           <TextInput
             value={manual}
             onChangeText={setManual}
