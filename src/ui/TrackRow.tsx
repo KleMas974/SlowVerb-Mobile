@@ -1,10 +1,10 @@
 import { memo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Track } from '../lib/library';
 import { TrackCover } from './Cover';
 import { openTrackMenu } from './Sheets';
-import { C } from './theme';
+import { C, themed } from './theme';
 
 type Props = {
   track: Track;
@@ -43,9 +43,9 @@ export const TrackRow = memo(function TrackRow({ track, active, liked, playlistI
   );
 });
 
-const s = StyleSheet.create({
+const s = themed(() => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 7 },
   num: { width: 28, textAlign: 'center', color: C.sub, fontSize: 15 },
   title: { color: C.text, fontSize: 15, fontWeight: '500' },
   sub: { color: C.sub, fontSize: 13, flexShrink: 1 },
-});
+}));

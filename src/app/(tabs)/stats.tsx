@@ -1,26 +1,31 @@
-// Stats: live "wrapped" — top artists / songs and listening time.
+// Profil: her picture + name, live "wrapped" stats (minutes, top artists, top songs), settings.
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { resolveCollection, useLibrary } from '../../lib/library';
 import { playList } from '../../audio/player';
+import { Avatar } from '../../ui/Avatar';
 import { CollectionCover, TrackCover } from '../../ui/Cover';
-import { BOTTOM_SPACE, Chip, EmptyState, SectionTitle } from '../../ui/common';
-import { C, fmtTotal } from '../../ui/theme';
+import { BOTTOM_SPACE, EmptyState, SectionTitle } from '../../ui/common';
+import { C, themed, withAlpha } from '../../ui/theme';
 
-type Range = 'week' | 'month' | 'all';
-const RANGE_LABEL: Record<Range, string> = { week: '7 jours', month: 'Ce mois-ci', all: 'Depuis le début' };
+type Range = 'week' | 'month' | 'year' | 'all';
+const RANGE_LABEL: Record<Range, string> = { week: '7 jours', month: 'Ce mois-ci', year: 'Cette année', all: 'Depuis le début' };
 
 function since(r: Range) {
   const now = new Date();
   if (r === 'week') return Date.now() - 7 * 24 * 3600 * 1000;
   if (r === 'month') return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  if (r === 'year') return new Date(now.getFullYear(), 0, 1).getTime();
   return 0;
 }
 
-export default function Stats() {
+const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? 's' : ''}`;
+
+export default function Profile() {
   const lib = useLibrary();
   const insets = useSafeAreaInsets();
   const [range, setRange] = useState<Range>('month');
@@ -29,79 +34,104 @@ export default function Stats() {
     const from = since(range);
     const plays = lib.plays.filter((p) => p.at >= from && lib.tracks[p.trackId]);
     const byTrack = new Map<string, number>();
-    const byArtist = new Map<string, number>();
+    const byArtist = new Map<string, { n: number; sec: number }>();
     let seconds = 0;
     for (const p of plays) {
       byTrack.set(p.trackId, (byTrack.get(p.trackId) ?? 0) + 1);
       const a = lib.tracks[p.trackId].artist;
-      byArtist.set(a, (byArtist.get(a) ?? 0) + 1);
+      const cur = byArtist.get(a) ?? { n: 0, sec: 0 };
+      byArtist.set(a, { n: cur.n + 1, sec: cur.sec + p.seconds });
       seconds += p.seconds;
     }
     const topTracks = [...byTrack.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
-    const topArtists = [...byArtist.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-    return { count: plays.length, seconds, topTracks, topArtists };
+    const topArtists = [...byArtist.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 5);
+    return { count: plays.length, minutes: Math.round(seconds / 60), artists: byArtist.size, songs: byTrack.size, topTracks, topArtists };
   }, [lib, range]);
 
   const topIds = data.topTracks.map(([id]) => id);
+  const name = lib.profile?.name || 'Toi';
 
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: BOTTOM_SPACE }}>
-      <LinearGradient colors={['#4c1d95', C.bg]} style={{ paddingTop: insets.top + 12, paddingHorizontal: 16, paddingBottom: 12 }}>
-        <Text style={s.h1}>Tes stats</Text>
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
-          {(Object.keys(RANGE_LABEL) as Range[]).map((r) => (
-            <Chip key={r} label={RANGE_LABEL[r]} on={range === r} onPress={() => setRange(r)} />
-          ))}
-        </View>
-        {data.count > 0 && (
-          <View style={s.kpis}>
-            <View style={s.kpi}>
-              <Text style={s.kpiValue}>{fmtTotal(data.seconds)}</Text>
-              <Text style={s.kpiLabel}>d'écoute</Text>
-            </View>
-            <View style={s.kpi}>
-              <Text style={s.kpiValue}>{data.count}</Text>
-              <Text style={s.kpiLabel}>écoutes</Text>
-            </View>
+      <LinearGradient colors={[withAlpha(C.accent, 0.45), 'transparent']} style={{ paddingTop: insets.top + 10, paddingHorizontal: 16, paddingBottom: 6 }}>
+        <View style={s.topBar}>
+          <Text style={s.topTitle}>Profil</Text>
+          <View style={{ flexDirection: 'row', gap: 18 }}>
+            <Pressable onPress={() => router.push('/pc')} hitSlop={8}>
+              <Ionicons name="desktop-outline" size={23} color={C.text} />
+            </Pressable>
+            <Pressable onPress={() => router.push('/theme')} hitSlop={8}>
+              <Ionicons name="color-palette-outline" size={24} color={C.text} />
+            </Pressable>
           </View>
-        )}
+        </View>
+        <View style={s.me}>
+          <Avatar size={84} onPress={() => router.push('/theme')} />
+          <View style={{ flex: 1 }}>
+            <Text style={s.name} numberOfLines={1}>
+              {name}
+            </Text>
+            <Text style={s.meta}>
+              {plural(lib.trackOrder.length, 'titre')} · {plural(lib.playlists.length, 'playlist')}
+            </Text>
+            <Pressable style={s.edit} onPress={() => router.push('/theme')}>
+              <Text style={s.editText}>Personnaliser</Text>
+            </Pressable>
+          </View>
+        </View>
       </LinearGradient>
 
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingVertical: 12 }}>
+        {(Object.keys(RANGE_LABEL) as Range[]).map((r) => (
+          <Pressable key={r} onPress={() => setRange(r)} style={[s.pill, range === r && s.pillOn]}>
+            <Text style={[s.pillText, range === r && { color: '#0b0b10' }]}>{RANGE_LABEL[r]}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+
       <View style={{ paddingHorizontal: 16 }}>
+        <View style={s.kpis}>
+          <Kpi value={data.minutes} label={'MINUTES\nÉCOUTÉES'} />
+          <Kpi value={data.artists} label="ARTISTES" />
+          <Kpi value={data.songs} label="MORCEAUX" />
+        </View>
+
         {data.count === 0 ? (
           <EmptyState icon="stats-chart-outline" title="Pas encore de stats" text={'Écoute des sons : chaque titre écouté plus de 30 secondes compte.\nTes artistes et titres préférés s\'afficheront ici en direct.'} />
         ) : (
           <>
             <SectionTitle>Top artistes</SectionTitle>
-            {data.topArtists.map(([name, n], i) => {
-              const col = resolveCollection(lib, 'artist:' + name)!;
+            {data.topArtists.map(([artist, v], i) => {
+              const col = resolveCollection(lib, 'artist:' + artist)!;
               return (
-                <Pressable key={name} style={s.row} onPress={() => router.push(`/collection/${encodeURIComponent(col.id)}`)}>
-                  <Text style={[s.rank, i === 0 && { color: C.accent }]}>{i + 1}</Text>
-                  <CollectionCover col={col} lib={lib} size={i === 0 ? 64 : 48} />
+                <Pressable key={artist} style={s.row} onPress={() => router.push(`/collection/${encodeURIComponent(col.id)}`)}>
+                  <Text style={s.rank}>{i + 1}</Text>
+                  <CollectionCover col={col} lib={lib} size={58} />
                   <View style={{ flex: 1 }}>
-                    <Text style={[s.title, i === 0 && { fontSize: 18 }]} numberOfLines={1}>
-                      {name}
+                    <Text style={s.title} numberOfLines={1}>
+                      {artist}
                     </Text>
-                    <Text style={s.sub}>{n} écoute{n > 1 ? 's' : ''}</Text>
+                    <Text style={s.sub}>
+                      {plural(v.n, 'écoute')} · {Math.round(v.sec / 60)} min
+                    </Text>
                   </View>
                 </Pressable>
               );
             })}
 
-            <SectionTitle>Top titres</SectionTitle>
+            <SectionTitle>Top chansons</SectionTitle>
             {data.topTracks.map(([id, n], i) => {
               const t = lib.tracks[id];
               return (
                 <Pressable key={id} style={s.row} onPress={() => playList(topIds, i)}>
-                  <Text style={[s.rank, i === 0 && { color: C.accent }]}>{i + 1}</Text>
-                  <TrackCover track={t} size={48} radius={4} />
+                  <Text style={s.rank}>{i + 1}</Text>
+                  <TrackCover track={t} size={58} radius={29} />
                   <View style={{ flex: 1 }}>
                     <Text style={s.title} numberOfLines={1}>
                       {t.title}
                     </Text>
                     <Text style={s.sub} numberOfLines={1}>
-                      {t.artist} · {n} écoute{n > 1 ? 's' : ''}
+                      {t.artist} · {plural(n, 'écoute')}
                     </Text>
                   </View>
                 </Pressable>
@@ -114,14 +144,32 @@ export default function Stats() {
   );
 }
 
-const s = StyleSheet.create({
-  h1: { color: C.text, fontSize: 26, fontWeight: '800' },
-  kpis: { flexDirection: 'row', gap: 10, marginTop: 18 },
-  kpi: { flex: 1, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 12, padding: 14 },
-  kpiValue: { color: C.text, fontSize: 24, fontWeight: '800' },
-  kpiLabel: { color: C.sub, fontSize: 12, marginTop: 2 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 7 },
-  rank: { width: 22, color: C.sub, fontSize: 16, fontWeight: '800', textAlign: 'center' },
-  title: { color: C.text, fontSize: 15, fontWeight: '600' },
-  sub: { color: C.sub, fontSize: 13, marginTop: 2 },
-});
+function Kpi({ value, label }: { value: number; label: string }) {
+  return (
+    <View style={s.kpi}>
+      <Text style={s.kpiValue}>{value}</Text>
+      <Text style={s.kpiLabel}>{label}</Text>
+    </View>
+  );
+}
+
+const s = themed(() => ({
+  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 },
+  topTitle: { color: C.text, fontSize: 18, fontWeight: '800' },
+  me: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  name: { color: C.text, fontSize: 26, fontWeight: '900' },
+  meta: { color: C.sub, fontSize: 13, marginTop: 2 },
+  edit: { alignSelf: 'flex-start', borderWidth: 1, borderColor: C.sub, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 5, marginTop: 10 },
+  editText: { color: C.text, fontWeight: '700', fontSize: 13 },
+  pill: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: C.cardHi, borderWidth: 1, borderColor: C.line },
+  pillOn: { backgroundColor: C.text, borderColor: C.text },
+  pillText: { color: C.text, fontWeight: '600', fontSize: 14 },
+  kpis: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  kpi: { flex: 1, backgroundColor: C.card, borderRadius: 16, paddingVertical: 16, paddingHorizontal: 8, alignItems: 'center' },
+  kpiValue: { color: C.accent, fontSize: 30, fontWeight: '900' },
+  kpiLabel: { color: C.sub, fontSize: 11, fontWeight: '700', letterSpacing: 0.6, textAlign: 'center', marginTop: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 8 },
+  rank: { width: 20, color: C.sub, fontSize: 18, fontWeight: '700', textAlign: 'center' },
+  title: { color: C.text, fontSize: 17, fontWeight: '700' },
+  sub: { color: C.sub, fontSize: 14, marginTop: 3 },
+}));

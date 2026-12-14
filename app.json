@@ -53,6 +53,14 @@
             "usesCleartextTraffic": true
           }
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "SlowVerb utilise tes photos pour ta photo de profil et ton fond d'écran.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
       ]
     ],
     "scheme": "slowverb",

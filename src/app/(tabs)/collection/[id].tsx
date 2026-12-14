@@ -1,6 +1,6 @@
 // Playlist / album / artist / liked songs screen.
 import { useMemo } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -12,7 +12,7 @@ import { CollectionCover } from '../../../ui/Cover';
 import { TrackRow } from '../../../ui/TrackRow';
 import { openConfirm, openPrompt } from '../../../ui/Sheets';
 import { BOTTOM_SPACE, EmptyState, IconButton } from '../../../ui/common';
-import { C, colorsFor, fmtTotal } from '../../../ui/theme';
+import { C, themed, colorsFor, fmtTotal } from '../../../ui/theme';
 
 export default function CollectionScreen() {
   const { id: raw } = useLocalSearchParams<{ id: string }>();
@@ -46,7 +46,7 @@ export default function CollectionScreen() {
         keyExtractor={(t) => t}
         contentContainerStyle={{ paddingBottom: BOTTOM_SPACE }}
         ListHeaderComponent={
-          <LinearGradient colors={[top, C.bg]} style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 8 }}>
+          <LinearGradient colors={[top, 'transparent']} style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 8 }}>
             <View style={s.nav}>
               <IconButton icon="chevron-back" size={28} onPress={() => (router.canGoBack() ? router.back() : router.replace('/library'))} />
               {playlistId && (
@@ -79,7 +79,7 @@ export default function CollectionScreen() {
               <View style={s.actions}>
                 <IconButton icon="shuffle" size={28} color={player.shuffle && isThis ? C.accent : C.sub} onPress={shuffleAll} />
                 <Pressable style={s.play} onPress={playAll}>
-                  <Ionicons name={isThis && engine.playing ? 'pause' : 'play'} size={28} color={C.bg} style={{ marginLeft: isThis && engine.playing ? 0 : 3 }} />
+                  <Ionicons name={isThis && engine.playing ? 'pause' : 'play'} size={28} color={C.onAccent} style={{ marginLeft: isThis && engine.playing ? 0 : 3 }} />
                 </Pressable>
               </View>
             )}
@@ -109,11 +109,11 @@ export default function CollectionScreen() {
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => ({
   nav: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', height: 44 },
   shadow: { shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 20, shadowOffset: { width: 0, height: 8 }, elevation: 12 },
   title: { color: C.text, fontSize: 26, fontWeight: '800', marginTop: 18 },
   meta: { color: C.sub, fontSize: 13, marginTop: 6 },
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 22, marginTop: 6 },
   play: { width: 56, height: 56, borderRadius: 28, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
-});
+}));

@@ -19,7 +19,7 @@ import {
 import { deleteTrackFiles } from '../lib/importer';
 import { addToQueue, forgetTrack, playNext } from '../audio/player';
 import { TrackCover } from './Cover';
-import { C } from './theme';
+import { C, themed } from './theme';
 
 type Sheet =
   | { kind: 'track'; trackId: string; playlistId?: string }
@@ -197,9 +197,9 @@ function Confirm({ title, message, confirm, onConfirm }: { title: string; messag
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => ({
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' },
-  sheet: { backgroundColor: C.bgElevated, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingTop: 8 },
+  sheet: { backgroundColor: C.sheet, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingTop: 8 },
   grabber: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: C.line, marginBottom: 10 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: C.line, marginBottom: 4 },
   headTitle: { color: C.text, fontSize: 15, fontWeight: '700' },
@@ -209,5 +209,5 @@ const s = StyleSheet.create({
   sheetTitle: { color: C.text, fontSize: 17, fontWeight: '700', textAlign: 'center', marginVertical: 12 },
   input: { backgroundColor: C.card, color: C.text, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, marginBottom: 14 },
   cta: { backgroundColor: C.accent, borderRadius: 24, paddingVertical: 13, alignItems: 'center', marginBottom: 8 },
-  ctaText: { color: '#0b0b10', fontWeight: '800', fontSize: 15 },
-});
+  ctaText: { color: C.onAccent, fontWeight: '800', fontSize: 15 },
+}));

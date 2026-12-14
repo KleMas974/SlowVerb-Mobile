@@ -1,12 +1,12 @@
-// Bar above the tabs showing the current song; tap opens the full player.
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+// Floating card above the tabs with the current song; tap opens the full player.
+import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { engine } from '../audio/engine';
-import { currentTrack, togglePlay, usePlayer } from '../audio/player';
+import { currentTrack, next, togglePlay, usePlayer } from '../audio/player';
 import { toggleLike, useLibrary } from '../lib/library';
-import { TrackCover } from './Cover';
-import { C } from './theme';
+import { coverSeed, TrackCover } from './Cover';
+import { C, colorsFor, mix, themed } from './theme';
 import { useTicker } from './useTicker';
 
 export function MiniPlayer() {
@@ -18,10 +18,15 @@ export function MiniPlayer() {
   const liked = lib.liked.includes(t.id);
   const progress = engine.duration ? engine.position / engine.duration : 0;
   const fxOn = engine.fx.speed !== 1 || engine.fx.mix > 0 || engine.fx.pitch !== 0;
+  // Card tinted with the song's color, like streaming apps do.
+  const tint = mix(colorsFor(coverSeed(t))[1], '#000000', 0.15);
   return (
-    <Pressable style={s.wrap} onPress={() => router.push('/player')}>
+    <Pressable style={[s.wrap, { backgroundColor: tint }]} onPress={() => router.push('/player')}>
+      <View style={s.track}>
+        <View style={[s.bar, { width: `${Math.min(100, progress * 100)}%` }]} />
+      </View>
       <View style={s.inner}>
-        <TrackCover track={t} size={40} radius={4} />
+        <TrackCover track={t} size={46} radius={6} />
         <View style={{ flex: 1 }}>
           <Text style={s.title} numberOfLines={1}>
             {t.title}
@@ -32,24 +37,30 @@ export function MiniPlayer() {
           </Text>
         </View>
         <Pressable hitSlop={10} onPress={() => toggleLike(t.id)}>
-          <Ionicons name={liked ? 'heart' : 'heart-outline'} size={24} color={liked ? C.accent : C.text} />
+          <Ionicons name={liked ? 'heart' : 'heart-outline'} size={25} color={liked ? C.accent : C.text} />
         </Pressable>
-        <Pressable hitSlop={10} onPress={togglePlay} style={{ marginLeft: 14, marginRight: 4 }}>
-          <Ionicons name={engine.loading ? 'hourglass-outline' : engine.playing ? 'pause' : 'play'} size={28} color={C.text} />
+        <Pressable hitSlop={8} onPress={togglePlay} style={s.play}>
+          <Ionicons
+            name={engine.loading ? 'hourglass-outline' : engine.playing ? 'pause' : 'play'}
+            size={22}
+            color={C.onAccent}
+            style={{ marginLeft: engine.playing || engine.loading ? 0 : 2 }}
+          />
         </Pressable>
-      </View>
-      <View style={s.track}>
-        <View style={[s.bar, { width: `${Math.min(100, progress * 100)}%` }]} />
+        <Pressable hitSlop={10} onPress={() => next()}>
+          <Ionicons name="play-skip-forward" size={24} color={C.text} />
+        </Pressable>
       </View>
     </Pressable>
   );
 }
 
-const s = StyleSheet.create({
-  wrap: { marginHorizontal: 8, marginBottom: 6, backgroundColor: '#2a2340', borderRadius: 8, overflow: 'hidden' },
-  inner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8 },
-  title: { color: C.text, fontSize: 14, fontWeight: '600' },
-  sub: { color: C.sub, fontSize: 12, marginTop: 1 },
-  track: { height: 2, backgroundColor: 'rgba(255,255,255,0.15)', marginHorizontal: 8 },
-  bar: { height: 2, backgroundColor: C.text },
-});
+const s = themed(() => ({
+  wrap: { marginHorizontal: 10, marginBottom: 6, borderRadius: 14, overflow: 'hidden' },
+  inner: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8, paddingVertical: 7 },
+  title: { color: C.text, fontSize: 15, fontWeight: '700' },
+  sub: { color: C.sub, fontSize: 13, marginTop: 1 },
+  play: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
+  track: { height: 3, backgroundColor: 'rgba(255,255,255,0.12)' },
+  bar: { height: 3, backgroundColor: C.accent, borderRadius: 2 },
+}));

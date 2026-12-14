@@ -1,8 +1,8 @@
 // Small shared building blocks for the screens.
 import { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { C } from './theme';
+import { C, themed } from './theme';
 import { runImport, useImportState } from './useImport';
 
 // Room for the floating mini player + tab bar.
@@ -20,7 +20,7 @@ export function SectionTitle({ children, right }: { children: ReactNode; right?:
 export function Chip({ label, on, onPress }: { label: string; on?: boolean; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={[s.chip, on && { backgroundColor: C.accent, borderColor: C.accent }]}>
-      <Text style={[s.chipText, on && { color: C.bg }]}>{label}</Text>
+      <Text style={[s.chipText, on && { color: C.onAccent }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -38,7 +38,7 @@ export function ImportButton({ compact }: { compact?: boolean }) {
   if (compact) return st.busy ? <ActivityIndicator color={C.text} /> : <IconButton icon="add" size={28} onPress={runImport} />;
   return (
     <Pressable style={s.cta} onPress={runImport} disabled={st.busy}>
-      {st.busy ? <ActivityIndicator color={C.bg} /> : <Ionicons name="add" size={20} color={C.bg} />}
+      {st.busy ? <ActivityIndicator color={C.onAccent} /> : <Ionicons name="add" size={20} color={C.onAccent} />}
       <Text style={s.ctaText}>{st.busy ? `Import… ${st.done}/${st.total || '?'}` : 'Importer des musiques'}</Text>
     </Pressable>
   );
@@ -72,16 +72,16 @@ export function EmptyState({ icon, title, text, action }: { icon: keyof typeof I
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => ({
   section: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 26, marginBottom: 12 },
   sectionText: { color: C.text, fontSize: 21, fontWeight: '800' },
   chip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.card },
   chipText: { color: C.text, fontSize: 13, fontWeight: '600' },
   cta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: C.accent, borderRadius: 24, paddingVertical: 13, paddingHorizontal: 22, alignSelf: 'center' },
-  ctaText: { color: C.bg, fontWeight: '800', fontSize: 15 },
+  ctaText: { color: C.onAccent, fontWeight: '800', fontSize: 15 },
   toast: { position: 'absolute', top: 60, alignSelf: 'center', maxWidth: '90%', backgroundColor: C.cardHi, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: C.line },
   toastText: { color: C.text, fontWeight: '600', textAlign: 'center' },
   empty: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 24, gap: 10 },
   emptyTitle: { color: C.text, fontSize: 19, fontWeight: '800', textAlign: 'center' },
   emptyText: { color: C.sub, textAlign: 'center', marginBottom: 12, lineHeight: 20 },
-});
+}));

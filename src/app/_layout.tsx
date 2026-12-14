@@ -1,31 +1,78 @@
-import { useEffect } from 'react';
-import { AppState } from 'react-native';
-import { Stack } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { AppState, View } from 'react-native';
+import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { View } from 'react-native';
 import { Sheets } from '../ui/Sheets';
 import { ImportToast } from '../ui/common';
-import { C } from '../ui/theme';
-import { getLibrary } from '../lib/library';
+import { AppBackground } from '../ui/Background';
+import { applyTheme, C, themeVersion } from '../ui/theme';
+import { getLibrary, useLibrary } from '../lib/library';
 import { runPendingLinks } from '../ui/useImport';
 
 // Links pasted away from home are fetched when the app opens / comes back.
 const retryPending = () => runPendingLinks(getLibrary().pendingLinks ?? []);
 
 export default function RootLayout() {
+  const lib = useLibrary();
+  // A new theme rebuilds every screen with the new colors.
+  applyTheme(lib.theme);
+  const version = themeVersion();
+  const [first] = useState(version);
+  // Screens are see-through so her background (color or photo) shows behind them.
+  const navTheme = {
+    ...DarkTheme,
+    colors: {
+      ...DarkTheme.colors,
+      background: 'transparent',
+      card: C.bg,
+      primary: C.accent,
+    },
+  };
+
   useEffect(() => {
     retryPending();
     const sub = AppState.addEventListener('change', (st) => st === 'active' && retryPending());
     return () => sub.remove();
   }, []);
+
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <StatusBar style="light" />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg } }}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="pc" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="player" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
-      </Stack>
+      <AppBackground theme={lib.theme} />
+      <ThemeProvider value={navTheme}>
+        <Stack
+          key={version === first ? 'app' : `app-${version}`}
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: 'transparent' },
+          }}
+        >
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen
+            name="pc"
+            options={{
+              presentation: 'modal',
+              animation: 'slide_from_bottom',
+              contentStyle: { backgroundColor: C.bg },
+            }}
+          />
+          <Stack.Screen
+            name="theme"
+            options={{
+              presentation: 'modal',
+              animation: 'slide_from_bottom',
+              contentStyle: { backgroundColor: C.bg },
+            }}
+          />
+          <Stack.Screen
+            name="player"
+            options={{
+              presentation: 'fullScreenModal',
+              animation: 'slide_from_bottom',
+            }}
+          />
+        </Stack>
+      </ThemeProvider>
       <Sheets />
       <ImportToast />
     </View>

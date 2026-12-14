@@ -1,35 +1,55 @@
-// Bibliothèque: playlists, artists, albums, all songs.
+// Bibliothèque: playlists, artists, albums — list or grid, with quick play buttons.
 import { useMemo, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { Collection, createPlaylist, groupBy, resolveCollection, useLibrary } from '../../lib/library';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Collection, createPlaylist, deletePlaylist, groupBy, renamePlaylist, resolveCollection, useLibrary } from '../../lib/library';
+import { playList, usePlayer } from '../../audio/player';
+import { engine } from '../../audio/engine';
+import { Avatar } from '../../ui/Avatar';
 import { CollectionCover } from '../../ui/Cover';
-import { openPrompt } from '../../ui/Sheets';
-import { runLinkImport } from '../../ui/useImport';
-import { BOTTOM_SPACE, Chip, EmptyState, IconButton, ImportButton } from '../../ui/common';
-import { C } from '../../ui/theme';
+import { openConfirm, openPrompt } from '../../ui/Sheets';
+import { runImport, runLinkImport } from '../../ui/useImport';
+import { BOTTOM_SPACE, EmptyState, IconButton, ImportButton } from '../../ui/common';
+import { C, themed } from '../../ui/theme';
 
-type Filter = 'playlists' | 'artists' | 'albums';
+type Filter = 'all' | 'playlists' | 'artists' | 'albums';
+type Sort = 'recent' | 'alpha';
 
 const open = (id: string) => router.push(`/collection/${encodeURIComponent(id)}`);
 
 export default function Library() {
   const lib = useLibrary();
+  const player = usePlayer();
   const insets = useSafeAreaInsets();
-  const [filter, setFilter] = useState<Filter | null>(null);
+  const { width } = useWindowDimensions();
+  const [filter, setFilter] = useState<Filter>('all');
+  const [sort, setSort] = useState<Sort>('recent');
+  const [grid, setGrid] = useState(false);
 
   const items = useMemo(() => {
-    const out: Collection[] = [];
-    if (!filter || filter === 'playlists') {
-      out.push(resolveCollection(lib, 'liked')!);
-      lib.playlists.forEach((p) => out.push(resolveCollection(lib, 'pl:' + p.id)!));
-    }
-    if (!filter || filter === 'artists') groupBy(lib, 'artist').forEach((a) => out.push(resolveCollection(lib, 'artist:' + a.name)!));
-    if (filter === 'albums') groupBy(lib, 'album').forEach((a) => out.push(resolveCollection(lib, 'album:' + a.name)!));
-    if (!filter) out.splice(1, 0, resolveCollection(lib, 'all')!);
-    return out;
-  }, [lib, filter]);
+    const pls = lib.playlists.map((p) => ({ col: resolveCollection(lib, 'pl:' + p.id)!, at: p.updatedAt }));
+    const latest = (ids: string[]) => Math.max(0, ...ids.map((id) => lib.tracks[id]?.addedAt ?? 0));
+    const artists = groupBy(lib, 'artist').map((a) => {
+      const col = resolveCollection(lib, 'artist:' + a.name)!;
+      return { col, at: latest(col.trackIds) };
+    });
+    const albums = groupBy(lib, 'album').map((a) => {
+      const col = resolveCollection(lib, 'album:' + a.name)!;
+      return { col, at: latest(col.trackIds) };
+    });
+    let list: { col: Collection; at: number }[] = [];
+    if (filter === 'all' || filter === 'playlists') list.push(...pls);
+    if (filter === 'all' || filter === 'artists') list.push(...artists);
+    if (filter === 'albums') list.push(...albums);
+    list = sort === 'alpha' ? list.sort((a, b) => a.col.title.localeCompare(b.col.title)) : list.sort((a, b) => b.at - a.at);
+    // Pinned on top, like streaming apps: liked songs + all songs
+    const pinned: Collection[] = [];
+    if (filter === 'all' || filter === 'playlists') pinned.push(resolveCollection(lib, 'liked')!);
+    if (filter === 'all') pinned.push(resolveCollection(lib, 'all')!);
+    return [...pinned, ...list.map((x) => x.col)];
+  }, [lib, filter, sort]);
 
   const newPlaylist = () =>
     openPrompt('Nom de la playlist', 'Créer', (name) => {
@@ -37,64 +57,148 @@ export default function Library() {
       open('pl:' + p.id);
     });
 
+  const playCol = (c: Collection) => {
+    if (player.sourceId === c.id && engine.playing) return engine.pause();
+    if (player.sourceId === c.id) return engine.play();
+    if (c.trackIds.length) playList(c.trackIds, 0, { sourceId: c.id });
+  };
+
+  const menu = (c: Collection) => {
+    if (c.kind !== 'playlist') return open(c.id);
+    const id = c.id.slice(3);
+    openPrompt('Renommer la playlist', 'Renommer', (name) => renamePlaylist(id, name), c.title);
+  };
+
+  const removePl = (c: Collection) => openConfirm('Supprimer la playlist ?', `« ${c.title} » sera supprimée (les sons restent dans ta bibliothèque).`, 'Supprimer', () => deletePlaylist(c.id.slice(3)));
+
+  const cell = (width - 16 * 2 - 12) / 2;
+  const label = (c: Collection) =>
+    c.kind === 'artist' ? 'Artiste' : `${c.kind === 'playlist' || c.kind === 'liked' ? 'Playlist' : c.kind === 'album' ? 'Album' : 'Tous tes sons'} · ${c.trackIds.length} titre${c.trackIds.length > 1 ? 's' : ''}`;
+
   return (
-    <View style={{ flex: 1, paddingTop: insets.top + 12 }}>
+    <View style={{ flex: 1, paddingTop: insets.top + 10 }}>
       <View style={s.head}>
-        <Text style={s.h1}>Bibliothèque</Text>
-        <View style={{ flexDirection: 'row', gap: 18, alignItems: 'center' }}>
-          <IconButton icon="desktop-outline" onPress={() => router.push('/pc')} />
-          <IconButton icon="link" onPress={() => openPrompt('Coller un lien', 'Ajouter', runLinkImport, undefined, 'Lien YouTube, Spotify, Deezer, SoundCloud…')} />
-          <IconButton icon="musical-notes-outline" onPress={newPlaylist} />
-          <ImportButton compact />
-        </View>
+        <Avatar size={38} />
+        <Text style={s.h1} numberOfLines={1}>
+          Ta bibliothèque
+        </Text>
+        <IconButton icon="search" size={26} onPress={() => router.navigate('/search')} />
+        <IconButton
+          icon="add"
+          size={32}
+          onPress={() =>
+            openPrompt('Coller un lien', 'Ajouter', runLinkImport, undefined, 'Lien YouTube, Spotify, Deezer, SoundCloud…')
+          }
+        />
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.chips}>
-        {filter && <Chip label="✕" onPress={() => setFilter(null)} />}
-        <Chip label="Playlists" on={filter === 'playlists'} onPress={() => setFilter(filter === 'playlists' ? null : 'playlists')} />
-        <Chip label="Artistes" on={filter === 'artists'} onPress={() => setFilter(filter === 'artists' ? null : 'artists')} />
-        <Chip label="Albums" on={filter === 'albums'} onPress={() => setFilter(filter === 'albums' ? null : 'albums')} />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={s.chips}>
+        {(
+          [
+            ['all', 'Tout'],
+            ['playlists', 'Playlists'],
+            ['artists', 'Artistes'],
+            ['albums', 'Albums'],
+          ] as const
+        ).map(([k, l]) => (
+          <Pressable key={k} onPress={() => setFilter(k)} style={[s.pill, filter === k && s.pillOn]}>
+            <Text style={[s.pillText, filter === k && { color: '#0b0b10' }]}>{l}</Text>
+          </Pressable>
+        ))}
       </ScrollView>
 
-      {!lib.trackOrder.length ? (
-        <EmptyState icon="library-outline" title="Ta bibliothèque est vide" text="Importe des sons pour commencer." action={<ImportButton />} />
+      <View style={s.tools}>
+        <Pressable style={s.sort} onPress={() => setSort(sort === 'recent' ? 'alpha' : 'recent')} hitSlop={8}>
+          <Ionicons name="swap-vertical" size={18} color={C.text} />
+          <Text style={s.sortText}>{sort === 'recent' ? 'Ajouté récemment' : 'Ordre alphabétique'}</Text>
+        </Pressable>
+        <View style={{ flexDirection: 'row', gap: 18, alignItems: 'center' }}>
+          <IconButton icon="add-circle" size={26} color={C.accent} onPress={newPlaylist} />
+          <IconButton icon="cloud-download-outline" size={22} color={C.text} onPress={runImport} />
+          <IconButton icon="desktop-outline" size={21} color={C.text} onPress={() => router.push('/pc')} />
+          <IconButton icon={grid ? 'list' : 'grid'} size={20} color={C.text} onPress={() => setGrid(!grid)} />
+        </View>
+      </View>
+
+      {!lib.trackOrder.length && !lib.playlists.length ? (
+        <EmptyState icon="library-outline" title="Ta bibliothèque est vide" text="Importe des sons ou colle un lien avec le +." action={<ImportButton />} />
       ) : (
         <FlatList
+          key={grid ? 'grid' : 'list'}
           data={items}
+          numColumns={grid ? 2 : 1}
+          columnWrapperStyle={grid ? { gap: 12 } : undefined}
           keyExtractor={(c) => c.id}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: BOTTOM_SPACE }}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: BOTTOM_SPACE, gap: grid ? 16 : 0 }}
           ListFooterComponent={
-            <Pressable style={s.row} onPress={newPlaylist}>
-              <View style={s.plus}>
-                <Text style={{ color: C.text, fontSize: 28, marginTop: -2 }}>+</Text>
-              </View>
-              <Text style={s.title}>Créer une playlist</Text>
-            </Pressable>
+            grid ? undefined : (
+              <Pressable style={s.row} onPress={newPlaylist}>
+                <View style={s.plus}>
+                  <Ionicons name="add" size={30} color={C.text} />
+                </View>
+                <Text style={s.title}>Créer une playlist</Text>
+              </Pressable>
+            )
           }
-          renderItem={({ item: c }) => (
-            <Pressable style={({ pressed }) => [s.row, pressed && { opacity: 0.6 }]} onPress={() => open(c.id)}>
-              <CollectionCover col={c} lib={lib} size={64} radius={c.kind === 'artist' ? 32 : 4} />
-              <View style={{ flex: 1 }}>
-                <Text style={s.title} numberOfLines={1}>
-                  {c.title}
-                </Text>
-                <Text style={s.sub} numberOfLines={1}>
-                  {c.subtitle} · {c.trackIds.length} titre{c.trackIds.length > 1 ? 's' : ''}
-                </Text>
-              </View>
-            </Pressable>
-          )}
+          renderItem={({ item: c }) => {
+            const round = c.kind === 'artist';
+            const active = player.sourceId === c.id && engine.playing;
+            if (grid) {
+              return (
+                <Pressable style={{ width: cell }} onPress={() => open(c.id)} onLongPress={() => c.kind === 'playlist' && removePl(c)}>
+                  <CollectionCover col={c} lib={lib} size={cell} radius={round ? cell / 2 : 8} />
+                  <Text style={[s.title, { marginTop: 8, textAlign: round ? 'center' : 'left' }]} numberOfLines={1}>
+                    {c.title}
+                  </Text>
+                  <Text style={[s.sub, { textAlign: round ? 'center' : 'left' }]} numberOfLines={1}>
+                    {label(c)}
+                  </Text>
+                </Pressable>
+              );
+            }
+            return (
+              <Pressable style={({ pressed }) => [s.row, pressed && { opacity: 0.6 }]} onPress={() => open(c.id)} onLongPress={() => c.kind === 'playlist' && removePl(c)}>
+                <CollectionCover col={c} lib={lib} size={64} radius={round ? 32 : 8} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[s.title, active && { color: C.accent }]} numberOfLines={1}>
+                    {c.title}
+                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3 }}>
+                    {(c.kind === 'liked' || c.kind === 'all') && <Ionicons name="pin" size={13} color={C.accent} />}
+                    <Text style={s.sub} numberOfLines={1}>
+                      {label(c)}
+                    </Text>
+                  </View>
+                </View>
+                {c.trackIds.length > 0 && (
+                  <Pressable onPress={() => playCol(c)} hitSlop={6} style={s.play}>
+                    <Ionicons name={active ? 'pause' : 'play'} size={22} color={C.onAccent} style={{ marginLeft: active ? 0 : 3 }} />
+                  </Pressable>
+                )}
+                <Pressable onPress={() => (c.kind === 'playlist' ? menu(c) : open(c.id))} onLongPress={() => c.kind === 'playlist' && removePl(c)} hitSlop={10}>
+                  <Ionicons name="ellipsis-vertical" size={20} color={C.text} />
+                </Pressable>
+              </Pressable>
+            );
+          }}
         />
       )}
     </View>
   );
 }
 
-const s = StyleSheet.create({
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
-  h1: { color: C.text, fontSize: 26, fontWeight: '800' },
+const s = themed(() => ({
+  head: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16 },
+  h1: { flex: 1, color: C.text, fontSize: 25, fontWeight: '800' },
   chips: { gap: 8, paddingHorizontal: 16, paddingVertical: 14 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
+  pill: { paddingHorizontal: 18, paddingVertical: 8, borderRadius: 20, backgroundColor: C.cardHi, borderWidth: 1, borderColor: C.line },
+  pillOn: { backgroundColor: C.text, borderColor: C.text },
+  pillText: { color: C.text, fontWeight: '600', fontSize: 14 },
+  tools: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 10 },
+  sort: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  sortText: { color: C.text, fontSize: 14, fontWeight: '600' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 7 },
   title: { color: C.text, fontSize: 16, fontWeight: '600' },
-  sub: { color: C.sub, fontSize: 13, marginTop: 3 },
-  plus: { width: 64, height: 64, borderRadius: 4, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
-});
+  sub: { color: C.sub, fontSize: 13 },
+  play: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', marginRight: 4 },
+  plus: { width: 64, height: 64, borderRadius: 8, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
+}));

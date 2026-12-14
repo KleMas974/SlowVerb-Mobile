@@ -37,7 +37,11 @@ type State = {
   plays: Play[];
   pc?: { address: string; name: string }; // the home PC that downloads links (SlowVerb PC)
   pendingLinks?: string[]; // links pasted while the PC was unreachable
+  theme?: ThemeSettings;
+  profile?: { name?: string; avatar?: string }; // avatar: file name in <documents>/theme (web: data URL)
 };
+
+export type ThemeSettings = { accent?: string; bg?: string; image?: string; dim?: number; blur?: number };
 
 const EMPTY: State = { version: 1, tracks: {}, trackOrder: [], playlists: [], liked: [], plays: [] };
 
@@ -163,6 +167,10 @@ export function addPendingLink(url: string) {
 
 export function removePendingLink(url: string) {
   set({ ...state, pendingLinks: (state.pendingLinks ?? []).filter((u) => u !== url) });
+}
+
+export function setTheme(theme: ThemeSettings, profile?: State['profile']) {
+  set({ ...state, theme, profile: profile ?? state.profile });
 }
 
 // ---------- History ----------

@@ -1,18 +1,18 @@
 import { useRef } from 'react';
 import { Tabs } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/build/layouts/Tabs';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { MiniPlayer } from '../../ui/MiniPlayer';
-import { C } from '../../ui/theme';
+import { C, themed, withAlpha } from '../../ui/theme';
 
 const TABS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap; iconOn: keyof typeof Ionicons.glyphMap }[] = [
   { name: 'index', label: 'Accueil', icon: 'home-outline', iconOn: 'home' },
-  { name: 'search', label: 'Rechercher', icon: 'search-outline', iconOn: 'search' },
-  { name: 'library', label: 'Bibliothèque', icon: 'library-outline', iconOn: 'library' },
-  { name: 'stats', label: 'Stats', icon: 'stats-chart-outline', iconOn: 'stats-chart' },
+  { name: 'search', label: 'Recherche', icon: 'search-outline', iconOn: 'search' },
+  { name: 'library', label: 'Bibliothèque', icon: 'albums-outline', iconOn: 'albums' },
+  { name: 'stats', label: 'Profil', icon: 'person-circle-outline', iconOn: 'person-circle' },
 ];
 
 function TabBar({ state, navigateToTab }: BottomTabBarProps) {
@@ -23,7 +23,7 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
   if (TABS.some((t) => t.name === current)) lastTab.current = current;
   const activeName = lastTab.current;
   return (
-    <LinearGradient colors={['rgba(11,11,16,0)', 'rgba(11,11,16,0.92)', C.bg]} locations={[0, 0.25, 0.5]} style={s.wrap}>
+    <LinearGradient colors={[withAlpha(C.bg, 0), withAlpha(C.bg, 0.9), C.bg]} locations={[0, 0.3, 0.55]} style={s.wrap}>
       <MiniPlayer />
       <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         {TABS.map((t) => {
@@ -37,8 +37,8 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
                 if (r) navigateToTab(r.key);
               }}
             >
-              <Ionicons name={on ? t.iconOn : t.icon} size={24} color={on ? C.text : C.mute} />
-              <Text style={[s.label, { color: on ? C.text : C.mute }]}>{t.label}</Text>
+              <Ionicons name={on ? t.iconOn : t.icon} size={25} color={on ? C.accent : C.sub} />
+              <Text style={[s.label, { color: on ? C.accent : C.sub }]}>{t.label}</Text>
             </Pressable>
           );
         })}
@@ -49,11 +49,7 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
 
 export default function TabsLayout() {
   return (
-    <Tabs
-      tabBar={(p) => <TabBar {...p} />}
-      backBehavior="history"
-      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: C.bg } }}
-    >
+    <Tabs tabBar={(p) => <TabBar {...p} />} backBehavior="history" screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: 'transparent' } }}>
       <Tabs.Screen name="index" />
       <Tabs.Screen name="search" />
       <Tabs.Screen name="library" />
@@ -63,9 +59,9 @@ export default function TabsLayout() {
   );
 }
 
-const s = StyleSheet.create({
-  wrap: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 24 },
+const s = themed(() => ({
+  wrap: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 28 },
   bar: { flexDirection: 'row', paddingTop: 6 },
   tab: { flex: 1, alignItems: 'center', gap: 3 },
-  label: { fontSize: 10, fontWeight: '600' },
-});
+  label: { fontSize: 11, fontWeight: '700' },
+}));

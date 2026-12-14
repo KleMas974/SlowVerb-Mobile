@@ -1,6 +1,6 @@
 // Rechercher: instant search through titles, artists, albums and playlists.
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -13,7 +13,7 @@ import { TrackRow } from '../../ui/TrackRow';
 import { openTrackMenu } from '../../ui/Sheets';
 import { looksLikeLink, runLinkImport } from '../../ui/useImport';
 import { BOTTOM_SPACE } from '../../ui/common';
-import { C, colorsFor } from '../../ui/theme';
+import { C, themed, colorsFor } from '../../ui/theme';
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const open = (id: string) => router.push(`/collection/${encodeURIComponent(id)}`);
@@ -140,7 +140,7 @@ export default function Search() {
             if (item.type === 'link')
               return (
                 <Pressable style={s.linkCard} onPress={() => runLinkImport(q).then(() => setQ(''))}>
-                  <Ionicons name="link" size={22} color={C.bg} />
+                  <Ionicons name="link" size={22} color={C.onAccent} />
                   <View style={{ flex: 1 }}>
                     <Text style={s.linkTitle}>Ajouter depuis ce lien</Text>
                     <Text style={s.linkSub} numberOfLines={1}>{q.trim()}</Text>
@@ -194,7 +194,7 @@ export default function Search() {
               {trending.length > 0 && (
                 <>
                   <Text style={[s.section, { marginTop: 18 }]}>Tendances gratuites</Text>
-                  <Text style={s.hint}>Sons libres d'écoute publiés par les artistes sur Audius</Text>
+                  <Text style={s.hint}>Sons libres d’écoute publiés par les artistes sur Audius</Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
                     {trending.map((t, i) => (
                       <Pressable key={t.id} style={{ width: 130 }} onPress={() => playOnline(trending, i)}>
@@ -236,14 +236,14 @@ export default function Search() {
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => ({
   h1: { color: C.text, fontSize: 26, fontWeight: '800', marginBottom: 14 },
   box: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fff', borderRadius: 8, paddingHorizontal: 12 },
   input: { flex: 1, paddingVertical: 12, fontSize: 15, color: '#111' },
   section: { color: C.text, fontSize: 18, fontWeight: '800', marginTop: 20, marginBottom: 6 },
   none: { color: C.sub, textAlign: 'center', marginTop: 40 },
   linkCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.accent, borderRadius: 10, padding: 14, marginTop: 16 },
-  linkTitle: { color: C.bg, fontWeight: '800', fontSize: 15 },
+  linkTitle: { color: C.onAccent, fontWeight: '800', fontSize: 15 },
   linkSub: { color: '#2a1f4a', fontSize: 12, marginTop: 2 },
   hint: { color: C.sub, fontSize: 12, marginTop: -2, marginBottom: 10 },
   cardTitle: { color: C.text, fontSize: 13, fontWeight: '600', marginTop: 8 },
@@ -253,4 +253,4 @@ const s = StyleSheet.create({
   tile: { height: 100, borderRadius: 8, padding: 12, overflow: 'hidden' },
   tileText: { color: '#fff', fontWeight: '800', fontSize: 16, width: '70%' },
   tileArt: { position: 'absolute', right: -10, bottom: -6, transform: [{ rotate: '25deg' }] },
-});
+}));

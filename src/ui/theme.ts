@@ -1,16 +1,116 @@
-export const C = {
-  bg: '#0b0b10',
-  bgElevated: '#121219',
-  card: '#17171f',
-  cardHi: '#20202b',
-  line: '#262636',
-  text: '#f2f2f7',
-  sub: '#a3a3b5',
-  mute: '#6f6f84',
-  accent: '#a78bfa', // SlowVerb violet
-  accentDeep: '#6d4bd8',
-  danger: '#ff7b8b',
+// Colors of the app. They come from the theme she picks (accent + background color
+// or photo), so they're computed, not constants: styles are built with `themed()`,
+// which rebuilds them whenever the theme changes.
+import { StyleSheet } from 'react-native';
+import { getLibrary, ThemeSettings } from '../lib/library';
+
+export const ACCENTS = [
+  { name: 'Violet', color: '#a78bfa' },
+  { name: 'Vert', color: '#1ed760' },
+  { name: 'Rose', color: '#f472b6' },
+  { name: 'Bleu', color: '#60a5fa' },
+  { name: 'Cyan', color: '#22d3ee' },
+  { name: 'Corail', color: '#fb7185' },
+  { name: 'Orange', color: '#fb923c' },
+  { name: 'Jaune', color: '#facc15' },
+  { name: 'Lilas', color: '#e9d5ff' },
+  { name: 'Blanc', color: '#f5f5f5' },
+] as const;
+
+export const BACKGROUNDS = [
+  { name: 'Nuit', color: '#0b0e14' },
+  { name: 'Noir', color: '#000000' },
+  { name: 'Violet', color: '#140c24' },
+  { name: 'Prune', color: '#1f0b1a' },
+  { name: 'Océan', color: '#061a26' },
+  { name: 'Forêt', color: '#08170f' },
+  { name: 'Brun', color: '#1a120b' },
+] as const;
+
+export const DEFAULT_THEME = {
+  accent: '#a78bfa',
+  bg: '#0b0e14',
+  dim: 0.45,
+  blur: 0,
+  image: undefined as string | undefined,
 };
+
+const hexToRgb = (hex: string) => {
+  const h = hex.replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255] as const;
+};
+export const withAlpha = (hex: string, a: number) => {
+  const [r, g, b] = hexToRgb(hex);
+  return `rgba(${r},${g},${b},${a})`;
+};
+export const mix = (hex: string, other: string, t: number) => {
+  const a = hexToRgb(hex);
+  const b = hexToRgb(other);
+  return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('');
+};
+const luminance = (hex: string) => {
+  const [r, g, b] = hexToRgb(hex).map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+export const isHex = (s: string) => /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(s.trim());
+
+export const C = {
+  bg: DEFAULT_THEME.bg, // screen background color (behind the optional photo)
+  card: 'rgba(255,255,255,0.07)',
+  cardHi: 'rgba(255,255,255,0.13)',
+  sheet: '#171a22', // opaque surfaces (bottom sheets, menus)
+  line: 'rgba(255,255,255,0.10)',
+  text: '#f5f6f8',
+  sub: '#a7abb6',
+  mute: '#717684',
+  accent: DEFAULT_THEME.accent,
+  accentDeep: '#5b4a8a',
+  onAccent: '#0b0b10', // text / icons drawn on the accent color
+  danger: '#ff7b8b',
+  hasImage: false,
+};
+
+let version = 0;
+let applied = '';
+
+export function applyTheme(t?: ThemeSettings) {
+  const th = { ...DEFAULT_THEME, ...(t ?? {}) };
+  const key = JSON.stringify(th);
+  if (key === applied) return false;
+  applied = key;
+  C.accent = th.accent;
+  C.accentDeep = mix(th.accent, '#000000', 0.45);
+  C.onAccent = luminance(th.accent) > 0.35 ? '#0b0b10' : '#ffffff';
+  C.bg = th.bg;
+  C.sheet = mix(th.bg, '#ffffff', 0.08);
+  C.hasImage = !!th.image;
+  version++;
+  return true;
+}
+
+export const themeVersion = () => version;
+
+/** Like StyleSheet.create, but rebuilt with the current colors after a theme change. */
+type Styles = Parameters<typeof StyleSheet.create>[0];
+export function themed<S extends Styles>(make: () => S & Styles): Readonly<S> {
+  let v = -1;
+  let cache = {} as Readonly<S>;
+  return new Proxy({} as Readonly<S>, {
+    get(_, key) {
+      if (v !== version) {
+        cache = StyleSheet.create(make());
+        v = version;
+      }
+      return cache[key as keyof S];
+    },
+  });
+}
+
+applyTheme(getLibrary().theme);
 
 // Stable pleasant colors for covers without artwork, from any string.
 const PALETTE = [

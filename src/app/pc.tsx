@@ -1,6 +1,6 @@
 // "Mon PC": connection to SlowVerb PC (the home computer that downloads links).
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -8,9 +8,11 @@ import { removePendingLink, setPC, useLibrary } from '../lib/library';
 import { connectPC, findPC, PCInfo } from '../lib/pc';
 import { runPendingLinks, useImportState } from '../ui/useImport';
 import { IconButton } from '../ui/common';
-import { C } from '../ui/theme';
+import { C, themed } from '../ui/theme';
 
 type Status = 'checking' | 'online' | 'offline';
+
+const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
 export default function PCScreen() {
   const insets = useSafeAreaInsets();
@@ -49,13 +51,13 @@ export default function PCScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: insets.top + 8 }}>
       <View style={s.head}>
-        <IconButton icon="chevron-down" size={28} onPress={() => router.back()} />
+        <IconButton icon="chevron-down" size={28} onPress={() => leave()} />
         <Text style={s.h1}>Mon PC</Text>
         <View style={{ width: 28 }} />
       </View>
       <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 40, gap: 18 }}>
         <Text style={s.p}>
-          Ton PC télécharge les liens YouTube, Spotify, Deezer, Apple Music, SoundCloud… puis les sons arrivent dans l'app. Une fois
+          Ton PC télécharge les liens YouTube, Spotify, Deezer, Apple Music, SoundCloud… puis les sons arrivent dans l’app. Une fois
           ajoutés, ils restent sur ton téléphone et marchent sans internet.
         </Text>
 
@@ -86,7 +88,7 @@ export default function PCScreen() {
 
         <View style={s.card}>
           <Text style={s.title}>Adresse à la main</Text>
-          <Text style={s.sub}>Elle s'affiche dans la fenêtre SlowVerb PC (ex. 192.168.1.73:47800).</Text>
+          <Text style={s.sub}>Elle s’affiche dans la fenêtre SlowVerb PC (ex. 192.168.1.73:47800).</Text>
           <TextInput
             value={manual}
             onChangeText={setManual}
@@ -111,7 +113,7 @@ export default function PCScreen() {
 
         <View style={s.card}>
           <Text style={s.title}>Liens en attente ({pending.length})</Text>
-          <Text style={s.sub}>Collés quand le PC n'était pas joignable : ils se téléchargent tout seuls dès qu'il répond.</Text>
+          <Text style={s.sub}>Collés quand le PC n’était pas joignable : ils se téléchargent tout seuls dès qu’il répond.</Text>
           {pending.map((u) => (
             <View key={u} style={s.row}>
               <Ionicons name="time-outline" size={18} color={C.sub} />
@@ -132,7 +134,7 @@ export default function PCScreen() {
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => ({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 8 },
   h1: { color: C.text, fontSize: 18, fontWeight: '800' },
   p: { color: C.sub, lineHeight: 20 },
@@ -143,4 +145,4 @@ const s = StyleSheet.create({
   input: { backgroundColor: C.cardHi, color: C.text, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16 },
   btn: { backgroundColor: C.cardHi, borderRadius: 22, paddingVertical: 11, alignItems: 'center' },
   btnText: { color: C.text, fontWeight: '700' },
-});
+}));

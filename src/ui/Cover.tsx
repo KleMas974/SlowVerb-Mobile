@@ -1,11 +1,11 @@
 // Artwork for a track or a collection; generated gradient when there's none.
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { artUri } from '../lib/importer';
 import { Collection, LibraryState, Track, UNKNOWN_ALBUM } from '../lib/library';
-import { C, colorsFor } from './theme';
+import { C, themed, colorsFor } from './theme';
 
 type Props = { size: number; radius?: number };
 
@@ -64,6 +64,6 @@ export function CollectionCover({ col, lib, size, radius = 6 }: Props & { col: C
   return <Placeholder seed={col.title} size={size} radius={radius} icon={col.kind === 'album' ? 'disc' : 'musical-notes'} />;
 }
 
-const s = StyleSheet.create({
+const s = themed(() => ({
   mosaic: { flexDirection: 'row', flexWrap: 'wrap', overflow: 'hidden', backgroundColor: C.card },
-});
+}));

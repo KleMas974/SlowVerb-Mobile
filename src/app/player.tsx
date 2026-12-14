@@ -1,6 +1,6 @@
 // Full-screen player with the SlowVerb panel.
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, Switch, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -13,7 +13,7 @@ import { resolveCollection, toggleLike, useLibrary } from '../lib/library';
 import { coverSeed, TrackCover } from '../ui/Cover';
 import { openTrackMenu } from '../ui/Sheets';
 import { IconButton } from '../ui/common';
-import { C, colorsFor, fmtTime } from '../ui/theme';
+import { C, themed, colorsFor, fmtTime } from '../ui/theme';
 import { useTicker } from '../ui/useTicker';
 
 const SLIDERS: { key: keyof FxParams; label: string; min: number; max: number; step: number; show: (v: number) => string }[] = [
@@ -108,7 +108,7 @@ export default function Player() {
           <IconButton icon="shuffle" size={26} color={player.shuffle ? C.accent : C.text} onPress={toggleShuffle} />
           <IconButton icon="play-skip-back" size={34} onPress={previous} />
           <Pressable style={s.play} onPress={togglePlay}>
-            <Ionicons name={engine.playing ? 'pause' : 'play'} size={36} color={C.bg} style={{ marginLeft: engine.playing ? 0 : 4 }} />
+            <Ionicons name={engine.playing ? 'pause' : 'play'} size={36} color={C.onAccent} style={{ marginLeft: engine.playing ? 0 : 4 }} />
           </Pressable>
           <IconButton icon="play-skip-forward" size={34} onPress={() => next()} />
           <View>
@@ -118,9 +118,9 @@ export default function Player() {
         </View>
 
         <Pressable style={[s.fxToggle, fxOpen && { backgroundColor: C.accent }]} onPress={() => setFxOpen(!fxOpen)}>
-          <Ionicons name="sparkles" size={16} color={fxOpen ? C.bg : C.accent} />
-          <Text style={[s.fxToggleText, fxOpen && { color: C.bg }]}>SlowVerb{preset && preset !== 'Original' ? ` · ${preset}` : ''}</Text>
-          <Ionicons name={fxOpen ? 'chevron-down' : 'chevron-up'} size={16} color={fxOpen ? C.bg : C.accent} />
+          <Ionicons name="sparkles" size={16} color={fxOpen ? C.onAccent : C.accent} />
+          <Text style={[s.fxToggleText, fxOpen && { color: C.onAccent }]}>SlowVerb{preset && preset !== 'Original' ? ` · ${preset}` : ''}</Text>
+          <Ionicons name={fxOpen ? 'chevron-down' : 'chevron-up'} size={16} color={fxOpen ? C.onAccent : C.accent} />
         </Pressable>
 
         {fxOpen && (
@@ -130,7 +130,7 @@ export default function Player() {
                 const on = preset === p.name;
                 return (
                   <Pressable key={p.name} style={[s.preset, on && { backgroundColor: C.accent, borderColor: C.accent }]} onPress={() => engine.setFx(p.fx)}>
-                    <Text style={[s.presetName, on && { color: C.bg }]}>{p.name}</Text>
+                    <Text style={[s.presetName, on && { color: C.onAccent }]}>{p.name}</Text>
                     <Text style={[s.presetSub, on && { color: '#2a1f4a' }]}>{p.sub}</Text>
                   </Pressable>
                 );
@@ -169,7 +169,7 @@ export default function Player() {
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => ({
   root: { flex: 1, backgroundColor: C.bg },
   top: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   topSmall: { color: C.sub, fontSize: 10, fontWeight: '700', letterSpacing: 1 },
@@ -194,4 +194,4 @@ const s = StyleSheet.create({
   sliderLabel: { color: C.text, fontSize: 14, fontWeight: '600' },
   sliderValue: { color: C.sub, fontSize: 13 },
   switchRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 12 },
-});
+}));
