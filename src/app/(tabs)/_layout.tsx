@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { MiniPlayer } from '../../ui/MiniPlayer';
+import { SceneBackground } from '../../ui/Background';
 import { C, themed, withAlpha } from '../../ui/theme';
 
 const TABS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap; iconOn: keyof typeof Ionicons.glyphMap }[] = [
@@ -49,7 +50,10 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
 
 export default function TabsLayout() {
   return (
-    <Tabs tabBar={(p) => <TabBar {...p} />} backBehavior="history" screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: 'transparent' } }}>
+    <Tabs
+      tabBar={(p) => <TabBar {...p} />}
+      backBehavior="history"
+      screenLayout={({ children }) => <SceneBackground>{children}</SceneBackground>} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: 'transparent' } }}>
       <Tabs.Screen name="index" />
       <Tabs.Screen name="search" />
       <Tabs.Screen name="library" />

@@ -1,24 +1,26 @@
-// Rechercher: instant search through titles, artists, albums and playlists.
+// Rechercher: her own library first, then YouTube Music songs and YouTube videos (one tap = add + play).
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { groupBy, resolveCollection, useLibrary } from '../../lib/library';
+import { getLibrary, groupBy, resolveCollection, useLibrary } from '../../lib/library';
 import { playList, usePlayer, currentTrack } from '../../audio/player';
-import { OnlineTrack, remember, searchAudius, trendingAudius } from '../../lib/audius';
-import { CollectionCover, TrackCover } from '../../ui/Cover';
+import { linkFor, searchSongs, searchVideos, YtResult } from '../../lib/ytsearch';
+import { CollectionCover } from '../../ui/Cover';
 import { TrackRow } from '../../ui/TrackRow';
-import { openTrackMenu } from '../../ui/Sheets';
-import { looksLikeLink, runLinkImport } from '../../ui/useImport';
+import { looksLikeLink, runLinkImport, useImportState } from '../../ui/useImport';
 import { BOTTOM_SPACE } from '../../ui/common';
 import { C, themed, colorsFor } from '../../ui/theme';
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const open = (id: string) => router.push(`/collection/${encodeURIComponent(id)}`);
 
-type Item = { type: 'header'; label: string } | { type: 'track'; id: string } | { type: 'col'; id: string } | { type: 'online'; index: number } | { type: 'link' };
+type Item = { type: 'header'; label: string } | { type: 'track'; id: string } | { type: 'col'; id: string } | { type: 'yt'; r: YtResult } | { type: 'link' };
+
+const libId = (r: YtResult) => `pc:${r.id}`;
 
 export default function Search() {
   const lib = useLibrary();
@@ -47,49 +49,55 @@ export default function Search() {
     return out;
   }, [q, lib]);
 
-  // ---------- online (Audius) ----------
-  const [online, setOnline] = useState<OnlineTrack[]>([]);
+  // ---------- YouTube Music + YouTube ----------
+  const [songs, setSongs] = useState<YtResult[]>([]);
+  const [videos, setVideos] = useState<YtResult[]>([]);
   const [onlineState, setOnlineState] = useState<'idle' | 'loading' | 'error'>('idle');
-  const [trending, setTrending] = useState<OnlineTrack[]>([]);
-
-  useEffect(() => {
-    const ctl = new AbortController();
-    trendingAudius(ctl.signal).then(setTrending).catch(() => {});
-    return () => ctl.abort();
-  }, []);
+  const [adding, setAdding] = useState<string | null>(null);
+  const imp = useImportState();
 
   useEffect(() => {
     const query = q.trim();
-    setOnline([]);
-    if (query.length < 2 || looksLikeLink(query)) return setOnlineState('idle');
-    setOnlineState('loading');
     const ctl = new AbortController();
     const timer = setTimeout(() => {
-      searchAudius(query, ctl.signal)
-        .then((r) => {
-          setOnline(r);
-          setOnlineState('idle');
-        })
-        .catch((e) => {
-          if (e?.name !== 'AbortError') setOnlineState('error');
-        });
-    }, 450);
+      if (query.length < 2 || looksLikeLink(query)) {
+        setSongs([]);
+        setVideos([]);
+        setOnlineState('idle');
+        return;
+      }
+      setOnlineState('loading');
+      Promise.allSettled([searchSongs(query, ctl.signal), searchVideos(query, ctl.signal)]).then(([a, b]) => {
+        if (ctl.signal.aborted) return;
+        setSongs(a.status === 'fulfilled' ? a.value : []);
+        setVideos(b.status === 'fulfilled' ? b.value : []);
+        setOnlineState(a.status === 'rejected' && b.status === 'rejected' ? 'error' : 'idle');
+      });
+    }, 400);
     return () => {
       clearTimeout(timer);
       ctl.abort();
     };
   }, [q]);
 
-  const playOnline = (list: OnlineTrack[], i: number) => playList(remember(list), i);
+  // Tap: already in her library → play; else download it (PC) then play.
+  const pick = async (r: YtResult) => {
+    if (getLibrary().tracks[libId(r)]) return playList([libId(r)], 0);
+    if (imp.busy) return;
+    setAdding(r.id);
+    await runLinkImport(linkFor(r));
+    setAdding(null);
+    if (getLibrary().tracks[libId(r)]) playList([libId(r)], 0);
+  };
 
   const allItems = useMemo<Item[]>(() => {
     if (!q.trim()) return [];
     if (looksLikeLink(q)) return [{ type: 'link' }];
     const out = [...items];
-    if (online.length || onlineState !== 'idle') out.push({ type: 'header', label: 'En ligne · gratuit (Audius)' });
-    online.forEach((t, i) => out.push({ type: 'online', index: i }));
+    if (songs.length) out.push({ type: 'header', label: 'Titres · YouTube Music' }, ...songs.map((r) => ({ type: 'yt' as const, r })));
+    if (videos.length) out.push({ type: 'header', label: 'Vidéos · YouTube' }, ...videos.map((r) => ({ type: 'yt' as const, r })));
     return out;
-  }, [items, online, onlineState, q]);
+  }, [items, songs, videos, q]);
 
   const trackIds = useMemo(() => items.filter((i) => i.type === 'track').map((i) => (i as { id: string }).id), [items]);
 
@@ -124,15 +132,15 @@ export default function Search() {
         <FlatList
           key="results"
           data={allItems}
-          keyExtractor={(it, i) => (it.type === 'link' ? 'link' : it.type === 'header' ? 'h' + it.label : it.type === 'online' ? 'o' + online[it.index]?.id : it.id + i)}
+          keyExtractor={(it, i) => (it.type === 'link' ? 'link' : it.type === 'header' ? 'h' + it.label : it.type === 'yt' ? it.r.kind + it.r.id : it.id + i)}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: BOTTOM_SPACE }}
           keyboardDismissMode="on-drag"
-          ListEmptyComponent={<Text style={s.none}>Aucun résultat pour « {q} ».</Text>}
+          ListEmptyComponent={onlineState === 'loading' ? undefined : <Text style={s.none}>Aucun résultat pour « {q} ».</Text>}
           ListFooterComponent={
             onlineState === 'loading' ? (
               <ActivityIndicator color={C.sub} style={{ marginTop: 16 }} />
             ) : onlineState === 'error' ? (
-              <Text style={s.none}>Recherche en ligne indisponible (pas de connexion ?)</Text>
+              <Text style={s.none}>Recherche YouTube indisponible (pas de connexion ?)</Text>
             ) : undefined
           }
           renderItem={({ item }) => {
@@ -147,19 +155,27 @@ export default function Search() {
                   </View>
                 </Pressable>
               );
-            if (item.type === 'online') {
-              const t = online[item.index];
+            if (item.type === 'yt') {
+              const r = item.r;
+              const have = !!lib.tracks[libId(r)];
+              const playing = cur?.id === libId(r);
               return (
-                <TrackRow
-                  track={t}
-                  active={cur?.id === t.id}
-                  liked={lib.liked.includes(t.id)}
-                  onPress={() => playOnline(online, item.index)}
-                  onMenu={() => {
-                    remember([t]);
-                    openTrackMenu(t.id);
-                  }}
-                />
+                <Pressable style={({ pressed }) => [s.colRow, pressed && { opacity: 0.6 }]} onPress={() => pick(r)}>
+                  <Image source={{ uri: r.thumb }} style={[s.thumb, r.kind === 'video' && { width: 72 }]} contentFit="cover" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[s.colTitle, playing && { color: C.accent }]} numberOfLines={1}>
+                      {r.title}
+                    </Text>
+                    <Text style={s.colSub} numberOfLines={1}>
+                      {[r.artist, r.album, r.duration].filter(Boolean).join(' · ')}
+                    </Text>
+                  </View>
+                  {adding === r.id ? (
+                    <ActivityIndicator color={C.accent} />
+                  ) : (
+                    <Ionicons name={have ? 'checkmark-circle' : 'add-circle-outline'} size={26} color={have ? C.accent : C.sub} />
+                  )}
+                </Pressable>
               );
             }
             if (item.type === 'track') {
@@ -191,25 +207,7 @@ export default function Search() {
           keyExtractor={(c) => c.id}
           ListHeaderComponent={
             <View>
-              {trending.length > 0 && (
-                <>
-                  <Text style={[s.section, { marginTop: 18 }]}>Tendances gratuites</Text>
-                  <Text style={s.hint}>Sons libres d’écoute publiés par les artistes sur Audius</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
-                    {trending.map((t, i) => (
-                      <Pressable key={t.id} style={{ width: 130 }} onPress={() => playOnline(trending, i)}>
-                        <TrackCover track={t} size={130} />
-                        <Text style={s.cardTitle} numberOfLines={1}>
-                          {t.title}
-                        </Text>
-                        <Text style={s.colSub} numberOfLines={1}>
-                          {t.artist}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                </>
-              )}
+              <Text style={s.hint}>Cherche un titre, un artiste… dans ta musique et sur YouTube. Touche un résultat pour l’ajouter et l’écouter.</Text>
               {browse.length > 0 && <Text style={[s.section, { marginTop: 22 }]}>Parcourir</Text>}
             </View>
           }
@@ -245,7 +243,8 @@ const s = themed(() => ({
   linkCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.accent, borderRadius: 10, padding: 14, marginTop: 16 },
   linkTitle: { color: C.onAccent, fontWeight: '800', fontSize: 15 },
   linkSub: { color: '#2a1f4a', fontSize: 12, marginTop: 2 },
-  hint: { color: C.sub, fontSize: 12, marginTop: -2, marginBottom: 10 },
+  hint: { color: C.sub, fontSize: 13, marginTop: 16, lineHeight: 18 },
+  thumb: { width: 48, height: 48, borderRadius: 6, backgroundColor: C.card },
   cardTitle: { color: C.text, fontSize: 13, fontWeight: '600', marginTop: 8 },
   colRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 7 },
   colTitle: { color: C.text, fontSize: 15, fontWeight: '500' },

@@ -2,7 +2,8 @@
 import { Platform, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Directory, File, Paths } from 'expo-file-system';
-import { ThemeSettings } from '../lib/library';
+import type { ReactNode } from 'react';
+import { getLibrary, ThemeSettings, useLibrary } from '../lib/library';
 import { C, DEFAULT_THEME } from './theme';
 
 export const themeDir = () => new Directory(Paths.document, 'theme');
@@ -44,6 +45,17 @@ export function AppBackground({ theme }: { theme?: ThemeSettings }) {
           <View style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(0,0,0,${th.dim})` }]} />
         </>
       )}
+    </View>
+  );
+}
+
+/** Wraps each screen: it paints its own background, so screens kept open behind it never show through. */
+export function SceneBackground({ children }: { children: ReactNode }) {
+  const lib = useLibrary();
+  return (
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <AppBackground theme={lib.theme ?? getLibrary().theme} />
+      {children}
     </View>
   );
 }

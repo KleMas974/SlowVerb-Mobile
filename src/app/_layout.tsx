@@ -4,7 +4,7 @@ import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Sheets } from '../ui/Sheets';
 import { ImportToast } from '../ui/common';
-import { AppBackground } from '../ui/Background';
+import { AppBackground, SceneBackground } from '../ui/Background';
 import { applyTheme, C, themeVersion } from '../ui/theme';
 import { getLibrary, useLibrary } from '../lib/library';
 import { runPendingLinks } from '../ui/useImport';
@@ -42,6 +42,7 @@ export default function RootLayout() {
       <ThemeProvider value={navTheme}>
         <Stack
           key={version === first ? 'app' : `app-${version}`}
+          screenLayout={({ children }) => <SceneBackground>{children}</SceneBackground>}
           screenOptions={{
             headerShown: false,
             contentStyle: { backgroundColor: 'transparent' },

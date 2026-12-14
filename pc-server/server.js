@@ -389,7 +389,7 @@ function send(res, code, body, type = 'application/json') {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let s = '';
-    req.on('data', (d) => { s += d; if (s.length > 1e5) req.destroy(); });
+    req.on('data', (d) => { s += d; if (s.length > 2e5) req.destroy(); });
     req.on('end', () => { try { resolve(JSON.parse(s || '{}')); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
@@ -407,6 +407,18 @@ const server = http.createServer(async (req, res) => {
       const { url } = await readBody(req);
       if (typeof url !== 'string' || !/^https?:\/\/[^\s]+$/i.test(url.trim())) return send(res, 400, { error: 'Lien invalide' });
       return send(res, 200, publicJob(newJob(url.trim())));
+    }
+    // Search relay for the app's web preview only (browsers can't call YouTube directly). Fixed targets.
+    const ym = u.pathname.match(/^\/api\/yt\/(music|web)$/);
+    if (ym && req.method === 'POST') {
+      const target = ym[1] === 'music' ? 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false' : 'https://www.youtube.com/youtubei/v1/search?prettyPrint=false';
+      const body = await readBody(req);
+      const r = await fetch(target, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'User-Agent': UA, Origin: ym[1] === 'music' ? 'https://music.youtube.com' : 'https://www.youtube.com' },
+        body: JSON.stringify(body),
+      });
+      return send(res, r.status, await r.json());
     }
     const jm = u.pathname.match(/^\/api\/jobs\/([a-f0-9]+)$/);
     if (jm) {
