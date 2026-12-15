@@ -149,6 +149,18 @@ export async function importInstant(pc: PCInfo, link: string, onProgress?: Progr
   return { added: ids.length, title: `${res.title} (${ids.length} titres)` };
 }
 
+/** A listed song can play right away: the PC relays it while downloading its own copy (~3 s instead of ~6). */
+export async function liveUri(t: Track): Promise<string | null> {
+  if (t.source !== 'lazy' || !t.lazy) return null;
+  const pc = await findPC({ scan: false });
+  if (!pc) return null;
+  const bytes = new TextEncoder().encode(JSON.stringify(t.lazy));
+  let bin = '';
+  bytes.forEach((b) => (bin += String.fromCharCode(b)));
+  const code = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `http://${pc.address}/api/live/${code}`;
+}
+
 const inFlight = new Map<string, Promise<Track>>();
 /** A listed song is played for the first time: the PC downloads it, then it streams like the others. */
 export function ensureFetched(t: Track): Promise<Track> {

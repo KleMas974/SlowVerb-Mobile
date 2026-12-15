@@ -318,7 +318,18 @@ function scoreMatch(meta, c) {
   return sc;
 }
 
-async function searchYouTubeMusic(meta) {
+const searchMemo = new Map(); // live play and the download ask for the same song at once
+function searchYouTubeMusic(meta) {
+  const k = JSON.stringify([meta.artist, meta.title]);
+  if (!searchMemo.has(k)) {
+    const p = searchYouTubeMusicNow(meta);
+    searchMemo.set(k, p);
+    p.catch(() => searchMemo.delete(k));
+    if (searchMemo.size > 500) searchMemo.delete(searchMemo.keys().next().value);
+  }
+  return searchMemo.get(k);
+}
+async function searchYouTubeMusicNow(meta) {
   const artist = (meta.artist || '').split(',')[0].trim();
   const q = `${artist} ${meta.title}`.trim();
   try {
@@ -640,6 +651,101 @@ const publicJob = (j) => ({
   })),
 });
 
+// ---------- live: a song not on the PC yet plays while the PC downloads it ----------
+// yt-dlp only finds the audio's address (~3 s); the PC relays it to the phone right away,
+// and keeps downloading its own copy alongside (next plays come from the PC's file).
+const live = new Map();
+const entryKey = (e) => JSON.stringify([e.key, e.url, e.meta?.title, e.meta?.artist]);
+function cachedSong(entry) {
+  const id = (entry.key && index.keys[entry.key]) || (entry.url && ytIdOf(entry.url));
+  const song = id && index.songs[id];
+  return song && fs.existsSync(path.join(MUSIC, song.file)) ? song : null;
+}
+function liveSource(entry) {
+  const k = entryKey(entry);
+  const c = live.get(k);
+  if (c && Date.now() - c.at < 3 * 3600e3) return c.p;
+  const p = (async () => {
+    const source = entry.url || `https://music.youtube.com/watch?v=${await searchYouTubeMusic(entry.meta)}`;
+    // The visionOS client gives addresses the PC can relay (the default TV one answers 403), and it's faster.
+    const ask = (extra) => run(YTDLP, [...YT_BASE, ...extra, '-f', 'bestaudio[ext=m4a]/bestaudio', '--no-playlist',
+      '--print', '%(url)s', '--print', '%(filesize,filesize_approx)s', '--print', '%(ext)s', '--print', '%(http_headers)j', '--', source]);
+    const out = await ask(['--extractor-args', 'youtube:player_client=visionos']).catch(() => ask([]));
+    const [url, size, ext, hj] = out.trim().split(/\r?\n/).slice(-4);
+    // YouTube only answers with the same headers yt-dlp used (they depend on the client it picked).
+    let headers = { 'User-Agent': UA };
+    try { headers = { ...JSON.parse(hj) }; } catch {}
+    delete headers['Sec-Fetch-Mode'];
+    if (!/^https:/.test(url)) throw new Error('Son introuvable');
+    let total = Number(size) || 0;
+    if (!total) {
+      const r = await fetch(url, { headers: { ...headers, Range: 'bytes=0-0' } });
+      total = Number((r.headers.get('content-range') || '').split('/')[1]) || 0;
+      r.body?.cancel?.();
+      if (!total) throw new Error('Taille inconnue');
+    }
+    return { url, headers, size: total, type: ext === 'webm' ? 'audio/webm' : 'audio/mp4' };
+  })();
+  live.set(k, { p, at: Date.now() });
+  p.catch(() => live.delete(k));
+  for (const [x, v] of live) if (Date.now() - v.at > 3 * 3600e3) live.delete(x);
+  return p;
+}
+// Phone asks for a byte range: relay it from YouTube in 8 MB pieces (big single requests get cut).
+async function relay(req, res, src) {
+  const { size } = src;
+  const head = { 'Content-Type': src.type, 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' };
+  const rm = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  let start = 0, end = size - 1;
+  if (rm && (rm[1] || rm[2])) {
+    start = rm[1] ? +rm[1] : Math.max(0, size - +rm[2]);
+    end = rm[1] && rm[2] ? Math.min(+rm[2], size - 1) : size - 1;
+    if (start >= size || start > end) {
+      res.writeHead(416, { 'Content-Range': `bytes */${size}`, 'Access-Control-Allow-Origin': '*' });
+      return res.end();
+    }
+    res.writeHead(206, { ...head, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+  } else res.writeHead(200, { ...head, 'Content-Length': size });
+  if (req.method === 'HEAD') return res.end();
+  let closed = false;
+  res.on('close', () => { closed = true; });
+  const PIECE = 8 * 1024 * 1024;
+  for (let at = start; at <= end && !closed; at += PIECE) {
+    const r = await fetch(src.url, { headers: { ...src.headers, Range: `bytes=${at}-${Math.min(end, at + PIECE - 1)}` } });
+    if (r.status !== 206 && r.status !== 200) throw new Error(`YouTube ${r.status} (${new URL(src.url).searchParams.get("c")} @${at})`);
+    for await (const chunk of r.body) {
+      if (closed) break;
+      if (!res.write(chunk)) await new Promise((ok) => {
+        const done = () => { res.off('drain', done); res.off('close', done); ok(); };
+        res.on('drain', done); res.on('close', done);
+      });
+    }
+  }
+  res.end();
+}
+function serveFile(req, res, p) {
+  const name = path.basename(p);
+  const size = fs.statSync(p).size;
+  const type = name.endsWith('.mp3') ? 'audio/mpeg' : name.endsWith('.m4a') ? 'audio/mp4' : 'image/jpeg';
+  const head = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' };
+  // Byte ranges: the phone streams the song (plays while it arrives, jumps anywhere).
+  const rm = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (rm && (rm[1] || rm[2])) {
+    let start = rm[1] ? +rm[1] : Math.max(0, size - +rm[2]);
+    let end = rm[1] && rm[2] ? Math.min(+rm[2], size - 1) : size - 1;
+    if (start >= size || start > end) {
+      res.writeHead(416, { 'Content-Range': `bytes */${size}`, 'Access-Control-Allow-Origin': '*' });
+      return res.end();
+    }
+    res.writeHead(206, { ...head, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+    if (req.method === 'HEAD') return res.end();
+    return fs.createReadStream(p, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { ...head, 'Content-Length': size });
+  if (req.method === 'HEAD') return res.end();
+  return fs.createReadStream(p).pipe(res);
+}
+
 // ---------- HTTP ----------
 // Only answer devices on the home network, or her phone through Tailscale (100.64.0.0/10, private tunnel).
 const isLocal = (ip) =>
@@ -836,25 +942,27 @@ const server = http.createServer(async (req, res) => {
       if (name.endsWith('.mp3') && !fs.existsSync(path.join(MUSIC, name))) name = name.slice(0, -4) + '.m4a';
       const p = path.join(MUSIC, name);
       if (!fs.existsSync(p)) return send(res, 404, { error: 'fichier absent' });
-      const size = fs.statSync(p).size;
-      const type = name.endsWith('.mp3') ? 'audio/mpeg' : name.endsWith('.m4a') ? 'audio/mp4' : 'image/jpeg';
-      const head = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' };
-      // Byte ranges: the phone streams the song (plays while it arrives, jumps anywhere).
-      const rm = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
-      if (rm && (rm[1] || rm[2])) {
-        let start = rm[1] ? +rm[1] : Math.max(0, size - +rm[2]);
-        let end = rm[1] && rm[2] ? Math.min(+rm[2], size - 1) : size - 1;
-        if (start >= size || start > end) {
-          res.writeHead(416, { 'Content-Range': `bytes */${size}`, 'Access-Control-Allow-Origin': '*' });
-          return res.end();
-        }
-        res.writeHead(206, { ...head, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
-        if (req.method === 'HEAD') return res.end();
-        return fs.createReadStream(p, { start, end }).pipe(res);
+      return serveFile(req, res, p);
+    }
+    // /api/live/<entry as base64url JSON>: plays a song the PC hasn't downloaded yet.
+    const lm = u.pathname.match(/^\/api\/live\/([\w-]+)$/);
+    if (lm && (req.method === 'GET' || req.method === 'HEAD')) {
+      let entry;
+      try { entry = JSON.parse(Buffer.from(lm[1], 'base64url').toString('utf8')); } catch {}
+      if (!entry || (typeof entry.url !== 'string' && !entry.meta)) return send(res, 400, { error: 'Son inconnu' });
+      const have = cachedSong(entry);
+      if (have) return serveFile(req, res, path.join(MUSIC, have.file));
+      fetchOne(entry).catch(() => {}); // the PC's own copy, for next time
+      let src;
+      try { src = await liveSource(entry); } catch (e) { return send(res, 502, { error: e.message }); }
+      const now = cachedSong(entry);
+      if (now) return serveFile(req, res, path.join(MUSIC, now.file));
+      try { return await relay(req, res, src); } catch (e) {
+        console.log('  ✗ lecture directe:', e.message);
+        live.delete(entryKey(entry));
+        if (!res.headersSent) return send(res, 502, { error: e.message });
+        return res.destroy();
       }
-      res.writeHead(200, { ...head, 'Content-Length': size });
-      if (req.method === 'HEAD') return res.end();
-      return fs.createReadStream(p).pipe(res);
     }
     send(res, 404, { error: 'not found' });
   } catch (e) {

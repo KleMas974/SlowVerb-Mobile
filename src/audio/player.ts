@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { engine } from './engine';
 import { finishPlay, getLibrary, recordPlay, Track } from '../lib/library';
 import { artUri, trackUri } from '../lib/importer';
-import { ensureFetched } from '../lib/pc';
+import { ensureFetched, liveUri } from '../lib/pc';
 
 export type Repeat = 'off' | 'all' | 'one';
 
@@ -92,18 +92,27 @@ async function loadIndex(i: number, autoplay = true) {
   update({ index: i, error: null });
   try {
     // A song listed from an imported playlist: the PC fetches it first (the first time only).
-    if (t.source === 'lazy') engine.showLoading({ uri: '', title: t.title, artist: t.artist, album: t.album, artwork: artUri(t) });
-    const ready = t.source === 'lazy' ? await ensureFetched(t) : t;
+    // Streaming on: it plays while the PC fetches it; otherwise wait for the PC's copy.
+    let ready = t;
+    let uri = '';
+    if (t.source === 'lazy') {
+      engine.showLoading({ uri: '', title: t.title, artist: t.artist, album: t.album, artwork: artUri(t) });
+      const live = canStream('http://pc') ? await liveUri(t).catch(() => null) : null;
+      if (live) {
+        uri = live;
+        ensureFetched(t).catch(() => {}); // next plays come from the PC's file
+      } else ready = await ensureFetched(t);
+    }
     if (s.queue[s.index] !== id) return; // she skipped to another song meanwhile
     prefetchNext(i);
-    const info = { uri: trackUri(ready), title: ready.title, artist: ready.artist, album: ready.album, artwork: artUri(ready) };
+    const info = { uri: uri || trackUri(ready), title: ready.title, artist: ready.artist, album: ready.album, artwork: artUri(ready) };
     let ok = false;
     if (canStream(info.uri)) {
       // Plays while it arrives. If streaming fails, fall back to loading the whole file.
       ok = await engine.loadStream(info, ready.duration).catch((e) => {
         console.warn('stream → whole file', e);
         return null;
-      }) ?? (s.queue[s.index] === id && (await engine.load(info)));
+      }) ?? (s.queue[s.index] === id && (await engine.load(uri ? { ...info, uri: trackUri(await ensureFetched(t)) } : info)));
     } else ok = await engine.load(info);
     if (ok && autoplay) await engine.play();
   } catch (e) {
