@@ -165,6 +165,11 @@ async function resolveSpotify(url) {
       entries: [{ key: `spotify:${id}`, meta: { title: e.name || e.title, artist: artistsOf(e), album: '', duration: (e.duration || 0) / 1000, art: cover } }],
     };
   }
+  // The embed page stops at 100 songs: with her own Spotify developer app (spotify.json), read the full list.
+  if (type === 'playlist' && (e.trackList || []).length >= 100) {
+    const full = await spotifyFullPlaylist(id).catch((err) => { console.log('  Spotify API:', err.message); return null; });
+    if (full) return { kind: type, title: e.name || e.title, cover, entries: full };
+  }
   const list = (e.trackList || []).slice(0, MAX_ITEMS);
   return {
     kind: type, title: e.name || e.title, cover,
@@ -176,6 +181,45 @@ async function resolveSpotify(url) {
       },
     })),
   };
+}
+
+// ---------- Spotify Web API (optional) ----------
+// Documents/SlowVerb-PC/spotify.json = { "clientId": "…", "clientSecret": "…" } from her free app on developer.spotify.com.
+const SPOTIFY_CFG = path.join(DATA, 'spotify.json');
+let spotifyToken = { value: null, until: 0 };
+async function spotifyApi(pathAndQuery) {
+  let cfg;
+  try { cfg = JSON.parse(fs.readFileSync(SPOTIFY_CFG, 'utf8')); } catch { return null; }
+  if (!cfg.clientId || !cfg.clientSecret || /colle/i.test(cfg.clientId + cfg.clientSecret)) return null;
+  if (!spotifyToken.value || Date.now() > spotifyToken.until) {
+    const r = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + Buffer.from(cfg.clientId + ':' + cfg.clientSecret).toString('base64') },
+      body: 'grant_type=client_credentials',
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error('codes Spotify refusés (' + (j.error_description || j.error || r.status) + ')');
+    spotifyToken = { value: j.access_token, until: Date.now() + (j.expires_in - 60) * 1000 };
+  }
+  const r = await fetch('https://api.spotify.com/v1/' + pathAndQuery, { headers: { Authorization: 'Bearer ' + spotifyToken.value } });
+  if (!r.ok) throw new Error('API Spotify HTTP ' + r.status);
+  return r.json();
+}
+async function spotifyFullPlaylist(id) {
+  const fields = 'next,items(track(id,name,duration_ms,artists(name),album(name,images)))';
+  let page = await spotifyApi(`playlists/${id}/tracks?limit=100&fields=${encodeURIComponent(fields)}`);
+  if (!page) return null;
+  const out = [];
+  while (page) {
+    for (const it of page.items || []) {
+      const t = it.track;
+      if (!t || !t.id) continue;
+      out.push({ key: `spotify:${t.id}`, meta: { title: t.name, artist: (t.artists || []).map((a) => a.name).join(', '), album: t.album?.name || '', duration: (t.duration_ms || 0) / 1000, art: t.album?.images?.[0]?.url } });
+    }
+    if (!page.next || out.length >= MAX_ITEMS) break;
+    page = await spotifyApi(page.next.replace('https://api.spotify.com/v1/', ''));
+  }
+  return out.slice(0, MAX_ITEMS);
 }
 
 async function resolveDeezer(url) {
