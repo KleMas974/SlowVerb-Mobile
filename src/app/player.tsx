@@ -14,7 +14,9 @@ import { resolveCollection, toggleLike, useLibrary } from '../lib/library';
 import { coverSeed, TrackCover } from '../ui/Cover';
 import { openTrackMenu } from '../ui/Sheets';
 import { IconButton } from '../ui/common';
-import { C, themed, colorsFor, fmtTime } from '../ui/theme';
+import { C, themed, colorsFor, fmtTime, mix } from '../ui/theme';
+import { useCoverColor } from '../ui/coverColor';
+import { LyricsCard } from '../ui/Lyrics';
 import { useTicker } from '../ui/useTicker';
 
 const SLIDERS: { key: keyof FxParams; label: string; min: number; max: number; step: number; show: (v: number) => string }[] = [
@@ -46,6 +48,7 @@ export default function Player() {
   };
 
   const t = currentTrack();
+  const coverColor = useCoverColor(t);
   if (!t) {
     return (
       <View style={[s.root, { paddingTop: insets.top + 12, paddingHorizontal: 20 }]}>
@@ -54,14 +57,14 @@ export default function Player() {
     );
   }
   const liked = lib.liked.includes(t.id);
-  const [top] = colorsFor(coverSeed(t));
+  const top = coverColor ?? colorsFor(coverSeed(t))[0];
   const art = Math.min(width - 48, 360);
   const pos = seeking ?? engine.position;
   const source = player.sourceId ? resolveCollection(lib, player.sourceId) : null;
   const preset = activePreset(engine.fx);
 
   return (
-    <LinearGradient colors={[top, '#121219', C.bg]} locations={[0, 0.55, 1]} style={s.root}>
+    <LinearGradient colors={[top, mix(top, '#000000', 0.72), C.bg]} locations={[0, 0.55, 1]} style={s.root}>
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 6, paddingHorizontal: 24, paddingBottom: insets.bottom + 30 }}>
         <View style={s.top}>
           <IconButton icon="chevron-down" size={30} onPress={() => router.back()} />
@@ -135,6 +138,8 @@ export default function Player() {
           <Text style={[s.fxToggleText, fxOpen && { color: C.onAccent }]}>SlowVerb{preset && preset !== 'Original' ? ` · ${preset}` : ''}</Text>
           <Ionicons name={fxOpen ? 'chevron-down' : 'chevron-up'} size={16} color={fxOpen ? C.onAccent : C.accent} />
         </PressableScale>
+
+        {!fxOpen && <LyricsCard track={t} color={top} />}
 
         {fxOpen && (
           <FadeIn style={s.panel}>

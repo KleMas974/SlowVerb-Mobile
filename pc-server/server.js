@@ -316,6 +316,49 @@ async function downloadSong(entry) {
   return song;
 }
 
+
+// ---------- phones: backups, "send to the other one", uploads ----------
+// Each phone has a random id + the name set in its Profil. Nothing here leaves the PC.
+const BACKUPS = path.join(DATA, 'backups');
+const INBOX = path.join(DATA, 'inbox');
+const DEVICES = path.join(DATA, 'devices.json');
+fs.mkdirSync(BACKUPS, { recursive: true });
+fs.mkdirSync(INBOX, { recursive: true });
+let devices = {};
+try { devices = JSON.parse(fs.readFileSync(DEVICES, 'utf8')); } catch {}
+const safeDevice = (d) => (typeof d === 'string' && /^[\w-]{6,64}$/.test(d) ? d : null);
+function seeDevice(id, name) {
+  devices[id] = { name: String(name || 'iPhone').slice(0, 40), lastSeen: Date.now() };
+  fs.writeFileSync(DEVICES, JSON.stringify(devices));
+}
+const deviceList = () => Object.entries(devices).map(([id, d]) => ({ id, ...d })).sort((a, b) => b.lastSeen - a.lastSeen);
+const inboxFile = (d) => path.join(INBOX, d + '.json');
+const readInbox = (d) => { try { return JSON.parse(fs.readFileSync(inboxFile(d), 'utf8')); } catch { return []; } };
+const fileForKey = (key) => {
+  const k = path.basename(String(key));
+  if (!fs.existsSync(path.join(MUSIC, k + '.mp3'))) return null;
+  return { audio: `/files/${encodeURIComponent(k + '.mp3')}`, art: fs.existsSync(path.join(MUSIC, k + '.cover.jpg')) ? `/files/${encodeURIComponent(k + '.cover.jpg')}` : null };
+};
+function readRaw(req, max) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let n = 0;
+    req.on('data', (d) => { n += d.length; if (n > max) { req.destroy(); reject(new Error('trop gros')); } else chunks.push(d); });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+const backupDir = (d) => path.join(BACKUPS, d);
+function listBackups() {
+  return fs.readdirSync(BACKUPS).filter((d) => safeDevice(d)).map((d) => {
+    const files = fs.readdirSync(backupDir(d)).filter((f) => f.endsWith('.json')).sort();
+    if (!files.length) return null;
+    try {
+      const last = JSON.parse(fs.readFileSync(path.join(backupDir(d), files[files.length - 1]), 'utf8'));
+      return { device: d, name: last.name, at: last.at, songs: last.songs, playlists: last.playlists };
+    } catch { return null; }
+  }).filter(Boolean).sort((a, b) => b.at - a.at);
+}
+
 // ---------- jobs ----------
 const jobs = new Map();
 function newJob(url) {
@@ -382,14 +425,14 @@ const isLocal = (ip) =>
   /^(::ffff:)?100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip || '');
 
 function send(res, code, body, type = 'application/json') {
-  res.writeHead(code, { 'Content-Type': type, 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type' });
+  res.writeHead(code, { 'Content-Type': type, 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS' });
   res.end(type === 'application/json' ? JSON.stringify(body) : body);
 }
 
-function readBody(req) {
+function readBody(req, max = 2e5) {
   return new Promise((resolve, reject) => {
     let s = '';
-    req.on('data', (d) => { s += d; if (s.length > 2e5) req.destroy(); });
+    req.on('data', (d) => { s += d; if (s.length > max) req.destroy(); });
     req.on('end', () => { try { resolve(JSON.parse(s || '{}')); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
@@ -408,14 +451,87 @@ const server = http.createServer(async (req, res) => {
       if (typeof url !== 'string' || !/^https?:\/\/[^\s]+$/i.test(url.trim())) return send(res, 400, { error: 'Lien invalide' });
       return send(res, 200, publicJob(newJob(url.trim())));
     }
+
+    // --- phones ---
+    if (u.pathname === '/api/hello' && req.method === 'POST') {
+      const b = await readBody(req);
+      const d = safeDevice(b.device);
+      if (!d) return send(res, 400, { error: 'appareil inconnu' });
+      seeDevice(d, b.name);
+      return send(res, 200, { devices: deviceList(), inbox: readInbox(d).length });
+    }
+    const bm = u.pathname.match(/^\/api\/backup\/([\w-]+)$/);
+    if (bm && safeDevice(bm[1])) {
+      const d = bm[1];
+      if (req.method === 'PUT') {
+        const raw = await readRaw(req, 50e6);
+        const b = JSON.parse(raw.toString('utf8'));
+        const dir = backupDir(d);
+        fs.mkdirSync(dir, { recursive: true });
+        const at = Date.now();
+        const doc = { device: d, name: String(b.name || 'iPhone').slice(0, 40), at, songs: Object.keys(b.state?.tracks || {}).length, playlists: (b.state?.playlists || []).length, state: b.state };
+        fs.writeFileSync(path.join(dir, `${at}.json`), JSON.stringify(doc));
+        // keep the 15 most recent
+        fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort().slice(0, -15).forEach((f) => fs.rmSync(path.join(dir, f), { force: true }));
+        seeDevice(d, doc.name);
+        return send(res, 200, { at });
+      }
+      const files = fs.existsSync(backupDir(d)) ? fs.readdirSync(backupDir(d)).filter((f) => f.endsWith('.json')).sort() : [];
+      if (!files.length) return send(res, 404, { error: 'aucune sauvegarde' });
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+      return fs.createReadStream(path.join(backupDir(d), files[files.length - 1])).pipe(res);
+    }
+    if (u.pathname === '/api/backups') return send(res, 200, { backups: listBackups() });
+    if (u.pathname === '/api/has') {
+      // which upload keys the PC already has (so phones only send what's missing)
+      const keys = (u.searchParams.get('keys') || '').split(',').filter(Boolean);
+      return send(res, 200, { have: keys.filter((k) => fileForKey(k)) });
+    }
+    if (u.pathname === '/api/upload' && req.method === 'POST') {
+      const key = String(u.searchParams.get('key') || '');
+      if (!/^up_[\w-]{4,80}$/.test(key)) return send(res, 400, { error: 'clé invalide' });
+      const art = u.searchParams.get('kind') === 'art';
+      const buf = await readRaw(req, art ? 10e6 : 300e6);
+      if (buf.length < 64) return send(res, 400, { error: 'fichier vide' });
+      fs.writeFileSync(path.join(MUSIC, key + (art ? '.cover.jpg' : '.mp3')), buf);
+      return send(res, 200, { key });
+    }
+    if (u.pathname === '/api/send' && req.method === 'POST') {
+      const b = await readBody(req, 5e6);
+      const to = safeDevice(b.to);
+      if (!to || !devices[to]) return send(res, 400, { error: 'destinataire inconnu' });
+      const items = (Array.isArray(b.items) ? b.items : []).map((i) => {
+        const f = fileForKey(i.key);
+        return f && { key: path.basename(String(i.key)), title: String(i.title || ''), artist: String(i.artist || ''), album: String(i.album || ''), duration: Number(i.duration) || 0, ...f };
+      }).filter(Boolean);
+      if (!items.length) return send(res, 400, { error: 'aucun son disponible sur le PC' });
+      const msg = { id: crypto.randomBytes(6).toString('hex'), from: String(b.fromName || 'Quelqu\'un').slice(0, 40), at: Date.now(), playlist: b.playlist ? String(b.playlist).slice(0, 80) : null, items };
+      fs.writeFileSync(inboxFile(to), JSON.stringify([...readInbox(to), msg]));
+      return send(res, 200, { sent: items.length });
+    }
+    const im = u.pathname.match(/^\/api\/inbox\/([\w-]+)$/);
+    if (im && safeDevice(im[1])) {
+      const d = im[1];
+      if (req.method === 'POST') {
+        const { ids } = await readBody(req);
+        const keep = readInbox(d).filter((m) => !(ids || []).includes(m.id));
+        fs.writeFileSync(inboxFile(d), JSON.stringify(keep));
+        return send(res, 200, { left: keep.length });
+      }
+      return send(res, 200, { messages: readInbox(d) });
+    }
     // Search relay for the app's web preview only (browsers can't call YouTube directly). Fixed targets.
-    const ym = u.pathname.match(/^\/api\/yt\/(music|web)$/);
+    const ym = u.pathname.match(/^\/api\/yt\/(music|web|music-browse)$/);
     if (ym && req.method === 'POST') {
-      const target = ym[1] === 'music' ? 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false' : 'https://www.youtube.com/youtubei/v1/search?prettyPrint=false';
+      const target = {
+        music: 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false',
+        'music-browse': 'https://music.youtube.com/youtubei/v1/browse?prettyPrint=false',
+        web: 'https://www.youtube.com/youtubei/v1/search?prettyPrint=false',
+      }[ym[1]];
       const body = await readBody(req);
       const r = await fetch(target, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'User-Agent': UA, Origin: ym[1] === 'music' ? 'https://music.youtube.com' : 'https://www.youtube.com' },
+        headers: { 'Content-Type': 'application/json', 'User-Agent': UA, Origin: ym[1] === 'web' ? 'https://www.youtube.com' : 'https://music.youtube.com' },
         body: JSON.stringify(body),
       });
       return send(res, r.status, await r.json());

@@ -6,11 +6,22 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { removePendingLink, setKeepOnPhone, setPC, useLibrary } from '../lib/library';
 import { connectPC, findPC, PCInfo } from '../lib/pc';
+import { backupNow, BackupInfo, listBackups, restoreBackup } from '../lib/sync';
+import { openConfirm } from '../ui/Sheets';
 import { runPendingLinks, useImportState } from '../ui/useImport';
 import { IconButton } from '../ui/common';
 import { C, themed } from '../ui/theme';
 
 type Status = 'checking' | 'online' | 'offline';
+
+function ago(t: number) {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'à l’instant';
+  if (m < 60) return `il y a ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `il y a ${h} h`;
+  return new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+}
 
 const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -23,6 +34,43 @@ export default function PCScreen() {
   const [manual, setManual] = useState('');
   const [error, setError] = useState<string | null>(null);
   const pending = lib.pendingLinks ?? [];
+  const [backingUp, setBackingUp] = useState(false);
+  const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [backups, setBackups] = useState<BackupInfo[] | null>(null);
+
+  const saveNow = async () => {
+    setBackingUp(true);
+    setBackupMsg(null);
+    try {
+      const at = await backupNow();
+      setBackupMsg(at ? 'Sauvegarde faite ✓' : 'PC introuvable');
+    } catch (e) {
+      setBackupMsg(e instanceof Error ? e.message : String(e));
+    }
+    setBackingUp(false);
+  };
+  const showBackups = async () => {
+    try {
+      setBackups(await listBackups());
+    } catch (e) {
+      setBackupMsg(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const askRestore = (b: BackupInfo) =>
+    openConfirm(
+      'Restaurer cette sauvegarde ?',
+      `La bibliothèque de ce téléphone sera remplacée par celle de « ${b.name} » (${b.songs} sons, ${b.playlists} playlists, ${ago(b.at)}). Les sons absents du téléphone s’écouteront depuis le PC.`,
+      'Restaurer',
+      async () => {
+        try {
+          const n = await restoreBackup(b.device);
+          setBackupMsg(`Restauré : ${n} sons ✓`);
+          setBackups(null);
+        } catch (e) {
+          setBackupMsg(e instanceof Error ? e.message : String(e));
+        }
+      },
+    );
 
   const search = async () => {
     setStatus('checking');
@@ -133,6 +181,38 @@ export default function PCScreen() {
               <Text style={[s.sub, { textAlign: 'center', marginTop: 4 }]}>Oublier ce PC</Text>
             </Pressable>
           )}
+        </View>
+
+        <View style={s.card}>
+          <Text style={s.title}>Sauvegarde sur le PC</Text>
+          <Text style={s.sub}>
+            Tes playlists, likes, stats, réglages et les sons importés depuis Fichiers sont copiés sur le PC automatiquement, dès qu’il est
+            joignable. Si tu changes d’iPhone ou supprimes l’app, tu récupères tout ici.
+          </Text>
+          <Text style={s.sub}>{lib.lastBackup ? `Dernière sauvegarde : ${ago(lib.lastBackup)}` : 'Pas encore de sauvegarde.'}</Text>
+          {backupMsg && <Text style={s.sub}>{backupMsg}</Text>}
+          <Pressable style={s.btn} onPress={saveNow} disabled={status !== 'online' || backingUp}>
+            <Text style={s.btnText}>{backingUp ? 'Sauvegarde…' : 'Sauvegarder maintenant'}</Text>
+          </Pressable>
+          <Pressable style={s.btn} onPress={showBackups} disabled={status !== 'online'}>
+            <Text style={s.btnText}>Restaurer une sauvegarde…</Text>
+          </Pressable>
+          {backups?.map((b) => (
+            <Pressable key={b.device} style={s.row} onPress={() => askRestore(b)}>
+              <Ionicons name="phone-portrait-outline" size={22} color={C.accent} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.title}>
+                  {b.name}
+                  {b.device === lib.device ? ' (ce téléphone)' : ''}
+                </Text>
+                <Text style={s.sub}>
+                  {b.songs} sons · {b.playlists} playlists · {ago(b.at)}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={C.sub} />
+            </Pressable>
+          ))}
+          {backups && !backups.length && <Text style={s.sub}>Aucune sauvegarde sur ce PC.</Text>}
         </View>
 
         <View style={s.card}>

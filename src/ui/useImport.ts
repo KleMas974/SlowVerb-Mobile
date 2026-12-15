@@ -86,3 +86,30 @@ export async function runPhoneDownload(ids: string[]) {
 }
 
 export const looksLikeLink = (s: string) => /^(https?:\/\/|www\.)\S+$/i.test(s.trim()) || /^[\w-]+(\.[\w-]+)+\/\S*$/.test(s.trim());
+
+/** Show a short message in the toast (when nothing else is running). */
+export function toast(message: string, ms = 4500) {
+  if (st.busy) return;
+  set({ message });
+  setTimeout(() => {
+    if (st.message === message) set({ message: null });
+  }, ms);
+}
+
+/** Send songs / a playlist to the other phone through the PC. */
+export async function runSend(to: { id: string; name: string; lastSeen: number }, trackIds: string[], playlist?: string) {
+  if (st.busy) return;
+  set({ busy: true, done: 0, total: trackIds.length, message: null, label: `Envoi à ${to.name}…` });
+  try {
+    const { sendToPhone } = await import('../lib/sync');
+    const r = await sendToPhone(to, trackIds, playlist, (done, total, label) => set({ done, total, label: `Copie sur le PC : ${label}` }));
+    set({
+      busy: false,
+      label: null,
+      message: `Envoyé à ${to.name} : ${r.sent} son${r.sent > 1 ? 's' : ''}` + (r.skipped ? ` · ${r.skipped} non envoyable${r.skipped > 1 ? 's' : ''}` : ''),
+    });
+  } catch (e) {
+    set({ busy: false, label: null, message: e instanceof Error ? e.message : String(e) });
+  }
+  setTimeout(() => set({ message: null }), 5000);
+}

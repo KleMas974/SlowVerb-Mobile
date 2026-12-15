@@ -9,7 +9,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { getLibrary, groupBy, resolveCollection, useLibrary } from '../../lib/library';
 import { playList, usePlayer, currentTrack } from '../../audio/player';
-import { linkFor, searchSongs, searchVideos, YtResult } from '../../lib/ytsearch';
+import { linkFor, searchArtists, searchSongs, searchVideos, YtArtist, YtResult } from '../../lib/ytsearch';
 import { CollectionCover } from '../../ui/Cover';
 import { TrackRow } from '../../ui/TrackRow';
 import { looksLikeLink, runLinkImport, useImportState } from '../../ui/useImport';
@@ -19,7 +19,7 @@ import { C, themed, colorsFor } from '../../ui/theme';
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const open = (id: string) => router.push(`/collection/${encodeURIComponent(id)}`);
 
-type Item = { type: 'header'; label: string } | { type: 'track'; id: string } | { type: 'col'; id: string } | { type: 'yt'; r: YtResult } | { type: 'link' };
+type Item = { type: 'header'; label: string } | { type: 'track'; id: string } | { type: 'col'; id: string } | { type: 'yt'; r: YtResult } | { type: 'link' } | { type: 'artist'; a: YtArtist };
 
 const libId = (r: YtResult) => `pc:${r.id}`;
 
@@ -53,6 +53,7 @@ export default function Search() {
   // ---------- YouTube Music + YouTube ----------
   const [songs, setSongs] = useState<YtResult[]>([]);
   const [videos, setVideos] = useState<YtResult[]>([]);
+  const [ytArtists, setYtArtists] = useState<YtArtist[]>([]);
   const [onlineState, setOnlineState] = useState<'idle' | 'loading' | 'error'>('idle');
   const [adding, setAdding] = useState<string | null>(null);
   const imp = useImportState();
@@ -64,12 +65,14 @@ export default function Search() {
       if (query.length < 2 || looksLikeLink(query)) {
         setSongs([]);
         setVideos([]);
+        setYtArtists([]);
         setOnlineState('idle');
         return;
       }
       setOnlineState('loading');
-      Promise.allSettled([searchSongs(query, ctl.signal), searchVideos(query, ctl.signal)]).then(([a, b]) => {
+      Promise.allSettled([searchSongs(query, ctl.signal), searchVideos(query, ctl.signal), searchArtists(query, ctl.signal)]).then(([a, b, c]) => {
         if (ctl.signal.aborted) return;
+        setYtArtists(c.status === 'fulfilled' ? c.value.slice(0, 2) : []);
         setSongs(a.status === 'fulfilled' ? a.value : []);
         setVideos(b.status === 'fulfilled' ? b.value : []);
         setOnlineState(a.status === 'rejected' && b.status === 'rejected' ? 'error' : 'idle');
@@ -95,10 +98,11 @@ export default function Search() {
     if (!q.trim()) return [];
     if (looksLikeLink(q)) return [{ type: 'link' }];
     const out = [...items];
+    if (ytArtists.length) out.push({ type: 'header', label: 'Artistes · YouTube Music' }, ...ytArtists.map((a) => ({ type: 'artist' as const, a })));
     if (songs.length) out.push({ type: 'header', label: 'Titres · YouTube Music' }, ...songs.map((r) => ({ type: 'yt' as const, r })));
     if (videos.length) out.push({ type: 'header', label: 'Vidéos · YouTube' }, ...videos.map((r) => ({ type: 'yt' as const, r })));
     return out;
-  }, [items, songs, videos, q]);
+  }, [items, songs, videos, ytArtists, q]);
 
   const trackIds = useMemo(() => items.filter((i) => i.type === 'track').map((i) => (i as { id: string }).id), [items]);
 
@@ -133,7 +137,7 @@ export default function Search() {
         <FlatList
           key="results"
           data={allItems}
-          keyExtractor={(it, i) => (it.type === 'link' ? 'link' : it.type === 'header' ? 'h' + it.label : it.type === 'yt' ? it.r.kind + it.r.id : it.id + i)}
+          keyExtractor={(it, i) => (it.type === 'link' ? 'link' : it.type === 'header' ? 'h' + it.label : it.type === 'yt' ? it.r.kind + it.r.id : it.type === 'artist' ? 'a' + it.a.browseId : it.id + i)}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: BOTTOM_SPACE }}
           keyboardDismissMode="on-drag"
           ListEmptyComponent={onlineState === 'loading' ? undefined : <Text style={s.none}>Aucun résultat pour « {q} ».</Text>}
@@ -155,6 +159,23 @@ export default function Search() {
                     <Text style={s.linkSub} numberOfLines={1}>{q.trim()}</Text>
                   </View>
                 </PressableScale>
+              );
+            if (item.type === 'artist')
+              return (
+                <FadeIn index={index}>
+                  <PressableScale style={s.colRow} onPress={() => open('artist:' + item.a.name)}>
+                    <Image source={{ uri: item.a.thumb }} style={[s.thumb, { borderRadius: 24 }]} contentFit="cover" />
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.colTitle} numberOfLines={1}>
+                        {item.a.name}
+                      </Text>
+                      <Text style={s.colSub} numberOfLines={1}>
+                        Artiste{item.a.subtitle ? ` · ${item.a.subtitle}` : ''}
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={20} color={C.sub} />
+                  </PressableScale>
+                </FadeIn>
               );
             if (item.type === 'yt') {
               const r = item.r;

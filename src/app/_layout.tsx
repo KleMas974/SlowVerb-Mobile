@@ -7,10 +7,16 @@ import { ImportToast } from '../ui/common';
 import { AppBackground, SceneBackground } from '../ui/Background';
 import { applyTheme, C, themeVersion } from '../ui/theme';
 import { getLibrary, useLibrary } from '../lib/library';
-import { runPendingLinks } from '../ui/useImport';
+import { runPendingLinks, toast } from '../ui/useImport';
+import { checkInbox, startAutoBackup } from '../lib/sync';
 
 // Links pasted away from home are fetched when the app opens / comes back.
 const retryPending = () => runPendingLinks(getLibrary().pendingLinks ?? []);
+// Songs / playlists the other phone sent through the PC.
+const inbox = () =>
+  checkInbox()
+    .then((m) => m && toast(m, 7000))
+    .catch(() => {});
 
 export default function RootLayout() {
   const lib = useLibrary();
@@ -31,8 +37,11 @@ export default function RootLayout() {
 
   useEffect(() => {
     retryPending();
-    const sub = AppState.addEventListener('change', (st) => st === 'active' && retryPending());
-    return () => sub.remove();
+    inbox();
+    const stopBackup = startAutoBackup();
+    const poll = setInterval(inbox, 60_000);
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && (retryPending(), inbox()));
+    return () => (sub.remove(), stopBackup(), clearInterval(poll));
   }, []);
 
   return (
@@ -63,6 +72,13 @@ export default function RootLayout() {
               presentation: 'modal',
               animation: 'slide_from_bottom',
               contentStyle: { backgroundColor: C.bg },
+            }}
+          />
+          <Stack.Screen
+            name="lyrics"
+            options={{
+              presentation: 'modal',
+              animation: 'slide_from_bottom',
             }}
           />
           <Stack.Screen

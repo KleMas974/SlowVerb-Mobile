@@ -8,6 +8,7 @@ import { toggleLike, useLibrary } from '../lib/library';
 import { coverSeed, TrackCover } from './Cover';
 import { C, colorsFor, mix, themed } from './theme';
 import { useTicker } from './useTicker';
+import { useCoverColor } from './coverColor';
 import { FadeIn, Pop, PressableScale } from './motion';
 
 export function MiniPlayer() {
@@ -15,12 +16,13 @@ export function MiniPlayer() {
   useTicker(engine.playing);
   const lib = useLibrary();
   const t = currentTrack();
+  const coverColor = useCoverColor(t);
   if (!t) return null;
   const liked = lib.liked.includes(t.id);
   const progress = engine.duration ? engine.position / engine.duration : 0;
   const fxOn = engine.fx.speed !== 1 || engine.fx.mix > 0 || engine.fx.pitch !== 0;
   // Card tinted with the song's color, like streaming apps do.
-  const tint = mix(colorsFor(coverSeed(t))[1], '#000000', 0.15);
+  const tint = coverColor ? mix(coverColor, '#000000', 0.25) : mix(colorsFor(coverSeed(t))[1], '#000000', 0.15);
   return (
     <FadeIn from={40}>
     <PressableScale scaleTo={0.98} style={[s.wrap, { backgroundColor: tint }]} onPress={() => router.push('/player')}>

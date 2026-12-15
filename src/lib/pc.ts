@@ -87,6 +87,28 @@ export async function connectPC(raw: string): Promise<PCInfo> {
   return r;
 }
 
+export type PCItem = { key: string; audio: string; art?: string | null; title: string; artist: string; album?: string; duration?: number };
+
+/** Put one song that sits on the PC into the library (copied onto the phone, or streamed). Returns its id. */
+export async function savePCItem(base: string, it: PCItem): Promise<string> {
+  const id = `pc:${it.key}`;
+  if (getLibrary().tracks[id]) {
+    addToLibrary(id);
+  } else if (getLibrary().keepOnPhone === false) {
+    // streaming only: the song stays on the PC, played over Wi-Fi / 4G (Tailscale)
+    addTracks([{
+      id, title: it.title, artist: it.artist, album: it.album || UNKNOWN_ALBUM, duration: it.duration ?? 0,
+      file: it.audio, art: it.art ?? undefined, addedAt: Date.now(), source: 'pc',
+    }]);
+  } else {
+    const t: Track = await saveDownloadedTrack(id, base + it.audio, it.art ? base + it.art : null, {
+      title: it.title, artist: it.artist, album: it.album, duration: it.duration,
+    });
+    addTracks([t]);
+  }
+  return id;
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -115,23 +137,8 @@ export async function downloadViaPC(pc: PCInfo, link: string, onProgress?: Progr
         continue;
       }
       if (it.status !== 'done' || !it.audio || !it.key) continue;
-      const id = `pc:${it.key}`;
       try {
-        const existing = getLibrary().tracks[id];
-        if (existing) {
-          addToLibrary(id);
-        } else if (getLibrary().keepOnPhone === false) {
-          // streaming only: the song stays on the PC, played over Wi-Fi / 4G (Tailscale)
-          addTracks([{
-            id, title: it.title, artist: it.artist, album: it.album || UNKNOWN_ALBUM, duration: it.duration ?? 0,
-            file: it.audio, art: it.art ?? undefined, addedAt: Date.now(), source: 'pc',
-          }]);
-        } else {
-          const t: Track = await saveDownloadedTrack(id, base + it.audio, it.art ? base + it.art : null, {
-            title: it.title, artist: it.artist, album: it.album, duration: it.duration,
-          });
-          addTracks([t]);
-        }
+        const id = await savePCItem(base, { key: it.key, audio: it.audio, art: it.art, title: it.title, artist: it.artist, album: it.album, duration: it.duration });
         saved.set(it.n, id);
       } catch (e) {
         console.warn('pc save', it.title, e);

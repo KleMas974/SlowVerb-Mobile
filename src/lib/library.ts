@@ -13,6 +13,8 @@ export type Track = {
   art?: string; // native: file name inside <documents>/art ; web: data URL ; online: https URL
   addedAt: number;
   source?: 'local' | 'audius' | 'web' | 'pc'; // undefined = local ; web = streamed from a pasted link ; pc = streamed from SlowVerb PC (file = /files/… path)
+  color?: string; // dominant cover color, computed once ('' = none found)
+  upKey?: string; // key of the copy saved on the PC (local imports, for backup / sending)
 };
 
 export const isOnline = (t?: Track | null) => t?.source === 'audius' || t?.source === 'web' || t?.source === 'pc';
@@ -40,6 +42,8 @@ type State = {
   keepOnPhone?: boolean; // links: copy songs onto the phone (default) or only stream them from the PC
   theme?: ThemeSettings;
   profile?: { name?: string; avatar?: string }; // avatar: file name in <documents>/theme (web: data URL)
+  device?: string; // random id of this phone (backups + sending songs between phones)
+  lastBackup?: number; // when the library was last saved on the PC
 };
 
 export type ThemeSettings = { accent?: string; bg?: string; image?: string; dim?: number; blur?: number };
@@ -53,6 +57,14 @@ function set(next: State) {
   state = next;
   saveJSON(state);
   listeners.forEach((l) => l());
+}
+
+/** Called after every library change (for the automatic backup). */
+export function onLibraryChange(cb: () => void) {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
 }
 
 export function getLibrary() {
@@ -229,3 +241,24 @@ export function groupBy(s: State, field: 'artist' | 'album') {
 
 export const UNKNOWN_ARTIST = 'Artiste inconnu';
 export const UNKNOWN_ALBUM = 'Album inconnu';
+
+// ---------- Phone identity / backup ----------
+export function deviceId() {
+  if (!state.device) set({ ...state, device: 'd' + newId() + Math.random().toString(36).slice(2, 8) });
+  return state.device!;
+}
+
+export function setLastBackup(at: number) {
+  set({ ...state, lastBackup: at });
+}
+
+export function patchTrack(id: string, patch: Partial<Track>) {
+  const t = state.tracks[id];
+  if (!t) return;
+  set({ ...state, tracks: { ...state.tracks, [id]: { ...t, ...patch } } });
+}
+
+/** Replace the whole library with a backup (keeps this phone's PC settings). */
+export function restoreState(backup: State) {
+  set({ ...EMPTY, ...backup, version: 1, pc: state.pc, keepOnPhone: state.keepOnPhone, pendingLinks: state.pendingLinks });
+}

@@ -22,11 +22,13 @@ import { addToQueue, forgetTrack, playNext } from '../audio/player';
 import { TrackCover } from './Cover';
 import { C, themed } from './theme';
 import { isFromPC, isStreamedFromPC, removeFromPhone } from '../lib/pc';
-import { runPhoneDownload } from './useImport';
+import { runPhoneDownload, runSend } from './useImport';
+import { otherPhones, Phone } from '../lib/sync';
 
 type Sheet =
   | { kind: 'track'; trackId: string; playlistId?: string }
   | { kind: 'addTo'; trackIds: string[] }
+  | { kind: 'sendTo'; trackIds: string[]; playlist?: string }
   | { kind: 'prompt'; title: string; initial?: string; placeholder?: string; confirm: string; onSubmit: (v: string) => void }
   | { kind: 'confirm'; title: string; message: string; confirm: string; onConfirm: () => void }
   | null;
@@ -40,6 +42,7 @@ const setSheet = (s: Sheet) => {
 
 export const openTrackMenu = (trackId: string, playlistId?: string) => setSheet({ kind: 'track', trackId, playlistId });
 export const openAddTo = (trackIds: string[]) => setSheet({ kind: 'addTo', trackIds });
+export const openSendTo = (trackIds: string[], playlist?: string) => setSheet({ kind: 'sendTo', trackIds, playlist });
 export const openPrompt = (title: string, confirm: string, onSubmit: (v: string) => void, initial?: string, placeholder?: string) =>
   setSheet({ kind: 'prompt', title, confirm, onSubmit, initial, placeholder });
 export const openConfirm = (title: string, message: string, confirm: string, onConfirm: () => void) =>
@@ -66,6 +69,7 @@ export function Sheets() {
           <View style={s.grabber} />
           {sheet?.kind === 'track' && <TrackMenu trackId={sheet.trackId} playlistId={sheet.playlistId} />}
           {sheet?.kind === 'addTo' && <AddTo trackIds={sheet.trackIds} />}
+          {sheet?.kind === 'sendTo' && <SendTo trackIds={sheet.trackIds} playlist={sheet.playlist} />}
           {sheet?.kind === 'prompt' && <Prompt {...sheet} />}
           {sheet?.kind === 'confirm' && <Confirm {...sheet} />}
         </View>
@@ -107,6 +111,7 @@ function TrackMenu({ trackId, playlistId }: { trackId: string; playlistId?: stri
       <Row icon="add-circle-outline" label="Ajouter à une playlist" onPress={() => setSheet({ kind: 'addTo', trackIds: [trackId] })} />
       <Row icon="play-skip-forward-outline" label="Lire ensuite" onPress={() => (playNext(trackId), close())} />
       <Row icon="list-outline" label="Ajouter à la file d'attente" onPress={() => (addToQueue(trackId), close())} />
+      {(isFromPC(t) || !isOnline(t)) && <Row icon="paper-plane-outline" label="Envoyer à…" onPress={() => setSheet({ kind: 'sendTo', trackIds: [trackId] })} />}
       {isFromPC(t) &&
         (isStreamedFromPC(t) ? (
           <Row icon="arrow-down-circle-outline" label="Télécharger sur l’iPhone (hors ligne)" onPress={() => (close(), runPhoneDownload([trackId]))} />
@@ -140,6 +145,31 @@ function TrackMenu({ trackId, playlistId }: { trackId: string; playlistId?: stri
           })
         }
       />
+      )}
+    </View>
+  );
+}
+
+function SendTo({ trackIds, playlist }: { trackIds: string[]; playlist?: string }) {
+  const [phones, setPhones] = useState<Phone[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    otherPhones().then(setPhones, (e) => setError(e instanceof Error ? e.message : String(e)));
+  }, []);
+  const what = playlist ? `la playlist « ${playlist} »` : trackIds.length > 1 ? `${trackIds.length} sons` : 'ce son';
+  return (
+    <View>
+      <Text style={s.sheetTitle}>Envoyer {what} à…</Text>
+      {error ? (
+        <Text style={s.hint}>{error}</Text>
+      ) : !phones ? (
+        <Text style={s.hint}>Recherche des téléphones…</Text>
+      ) : !phones.length ? (
+        <Text style={s.hint}>
+          Aucun autre téléphone pour l’instant. Il apparaîtra ici dès que MariRiRi sera installée dessus et connectée au même PC (Profil → Mon PC).
+        </Text>
+      ) : (
+        phones.map((p) => <Row key={p.id} icon="phone-portrait-outline" label={p.name} onPress={() => (close(), runSend(p, trackIds, playlist))} />)
       )}
     </View>
   );
@@ -209,6 +239,7 @@ function Confirm({ title, message, confirm, onConfirm }: { title: string; messag
 }
 
 const s = themed(() => ({
+  hint: { color: C.sub, fontSize: 14, lineHeight: 20, paddingHorizontal: 20, paddingVertical: 12 },
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' },
   sheet: { backgroundColor: C.sheet, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingTop: 8 },
   grabber: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: C.line, marginBottom: 10 },

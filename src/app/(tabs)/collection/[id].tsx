@@ -11,11 +11,13 @@ import { engine } from '../../../audio/engine';
 import { currentTrack, playList, togglePlay, usePlayer } from '../../../audio/player';
 import { CollectionCover } from '../../../ui/Cover';
 import { TrackRow } from '../../../ui/TrackRow';
-import { openConfirm, openPrompt } from '../../../ui/Sheets';
+import { openConfirm, openPrompt, openSendTo } from '../../../ui/Sheets';
 import { BOTTOM_SPACE, EmptyState, IconButton } from '../../../ui/common';
 import { C, themed, colorsFor, fmtTotal } from '../../../ui/theme';
 import { isFromPC, isStreamedFromPC, removeFromPhone } from '../../../lib/pc';
 import { runPhoneDownload } from '../../../ui/useImport';
+import { ArtistOnline, useArtistOnline } from '../../../ui/ArtistOnline';
+import { Image } from 'expo-image';
 
 export default function CollectionScreen() {
   const { id: raw } = useLocalSearchParams<{ id: string }>();
@@ -25,6 +27,8 @@ export default function CollectionScreen() {
   const insets = useSafeAreaInsets();
   const col = useMemo(() => resolveCollection(lib, id), [lib, id]);
   const cur = currentTrack();
+  const artistName = id.startsWith('artist:') ? id.slice(7) : '';
+  const online = useArtistOnline(artistName);
 
   if (!col) {
     return (
@@ -80,13 +84,17 @@ export default function CollectionScreen() {
             </View>
             <FadeIn from={20} style={{ alignItems: 'center', marginTop: 8 }}>
               <View style={s.shadow}>
-                <CollectionCover col={col} lib={lib} size={220} radius={col.kind === 'artist' ? 110 : 4} />
+                {artistName && online.page?.thumb ? (
+                  <Image source={{ uri: online.page.thumb }} style={{ width: 220, height: 220, borderRadius: 110 }} contentFit="cover" transition={250} />
+                ) : (
+                  <CollectionCover col={col} lib={lib} size={220} radius={col.kind === 'artist' ? 110 : 4} />
+                )}
               </View>
             </FadeIn>
             <FadeIn index={2}>
             <Text style={s.title}>{col.title}</Text>
             <Text style={s.meta}>
-              {col.subtitle} · {col.trackIds.length} titre{col.trackIds.length > 1 ? 's' : ''}
+              {col.subtitle} · {artistName ? `${col.trackIds.length} dans ta bibliothèque` : `${col.trackIds.length} titre${col.trackIds.length > 1 ? 's' : ''}`}
               {total > 0 ? ` · ${fmtTotal(total)}` : ''}
             </Text>
             </FadeIn>
@@ -95,6 +103,7 @@ export default function CollectionScreen() {
                 {pcTracks.length > 0 && (
                   <IconButton icon={offline ? 'arrow-down-circle' : 'arrow-down-circle-outline'} size={30} color={offline ? C.accent : C.sub} onPress={toggleOffline} />
                 )}
+                <IconButton icon="paper-plane-outline" size={26} color={C.sub} onPress={() => openSendTo(col.trackIds, col.title)} />
                 <View style={{ flex: 1 }} />
                 <IconButton icon="shuffle" size={28} color={player.shuffle && isThis ? C.accent : C.sub} onPress={shuffleAll} />
                 <PressableScale style={s.play} onPress={playAll}>
@@ -104,8 +113,15 @@ export default function CollectionScreen() {
             )}
           </LinearGradient>
         }
+        ListFooterComponent={
+          artistName ? (
+            <View style={{ paddingHorizontal: 16 }}>
+              <ArtistOnline name={artistName} page={online.page} error={online.error} />
+            </View>
+          ) : undefined
+        }
         ListEmptyComponent={
-          <EmptyState
+          artistName ? undefined : <EmptyState
             icon="musical-notes-outline"
             title={col.kind === 'liked' ? 'Pas encore de titres likés' : 'Playlist vide'}
             text={col.kind === 'liked' ? 'Appuie sur le cœur d\'un titre pour le retrouver ici.' : 'Ajoute des titres avec le bouton « ⋯ » à côté d\'un son.'}
