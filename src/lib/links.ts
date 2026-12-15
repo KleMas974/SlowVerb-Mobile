@@ -42,7 +42,8 @@ async function viaPC(link: string, onProgress?: Progress): Promise<LinkResult> {
     return { added: 0, title: '', queued: true };
   }
   // Streaming mode: playlists / albums show up at once, each song is fetched when played.
-  const instant = getLibrary().keepOnPhone !== true ? await importInstant(pc, link, onProgress) : null;
+  // (Even with "keep on the iPhone": importing a playlist never downloads it all — the ⬇ button does.)
+  const instant = await importInstant(pc, link, onProgress);
   const r = instant ?? (await downloadViaPC(pc, link, onProgress));
   removePendingLink(link);
   return r;
@@ -56,7 +57,7 @@ export async function retryPendingLinks(pending: string[], onProgress?: Progress
   let n = 0;
   for (const link of pending) {
     try {
-      n += (await downloadViaPC(pc, link, onProgress)).added;
+      n += ((await importInstant(pc, link, onProgress)) ?? (await downloadViaPC(pc, link, onProgress))).added;
       removePendingLink(link);
     } catch (e) {
       console.warn('pending', link, e);

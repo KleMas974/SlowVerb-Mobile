@@ -142,7 +142,7 @@ export default function PCScreen() {
               <Text style={s.sub}>
                 {lib.keepOnPhone !== true
                   ? 'Désactivé : les nouveaux sons restent sur le PC et s’écoutent en streaming (Wi-Fi, ou 4G avec Tailscale). Ça ne prend pas de place sur le téléphone, mais il faut du réseau et le PC allumé.'
-                  : 'Activé : chaque son ajouté est copié sur le téléphone et marche sans réseau, même en mode avion.'}
+                  : 'Activé : chaque son ajouté seul est copié sur le téléphone et marche sans réseau. Les playlists collées s’affichent en liste sans rien télécharger : appuie sur ⬇ dans une playlist pour la garder sur l’iPhone.'}
               </Text>
             </View>
             <Switch

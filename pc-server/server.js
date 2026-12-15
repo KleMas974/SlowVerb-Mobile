@@ -673,7 +673,9 @@ const server = http.createServer(async (req, res) => {
       if (typeof url !== 'string' || !/^https?:\/\/[^\s]+$/i.test(url.trim())) return send(res, 400, { error: 'Lien invalide' });
       let r;
       try { r = await resolveForPhone(url.trim()); } catch (e) { return send(res, 502, { error: e.message }); }
-      if (r.kind !== 'track') fetchInBackground(r.entries.map((x) => x.entry));
+      // Only the first songs are prepared ahead (they're the likely first listens); the rest
+      // is fetched when played. Importing a playlist must not fill the PC with hundreds of songs.
+      if (r.kind !== 'track') fetchInBackground(r.entries.slice(0, 6).map((x) => x.entry));
       return send(res, 200, r);
     }
     if (u.pathname === '/api/fetch' && req.method === 'POST') {

@@ -58,10 +58,18 @@ const EMPTY: State = { version: 1, tracks: {}, trackOrder: [], playlists: [], li
 let state: State = { ...EMPTY, ...(loadJSON<State>() ?? {}) };
 const listeners = new Set<() => void>();
 
+// Big imports change the library hundreds of times in a row: screens and the saved copy are
+// updated once per burst (next microtask) instead of after every single change.
+let notifyQueued = false;
 function set(next: State) {
   state = next;
-  saveJSON(state);
-  listeners.forEach((l) => l());
+  if (notifyQueued) return;
+  notifyQueued = true;
+  queueMicrotask(() => {
+    notifyQueued = false;
+    saveJSON(state);
+    listeners.forEach((l) => l());
+  });
 }
 
 /** Called after every library change (for the automatic backup). */

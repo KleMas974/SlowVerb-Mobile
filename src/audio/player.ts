@@ -57,6 +57,19 @@ setInterval(() => {
   }
 }, 1000);
 
+// Safety net: if a streamed song reached its end but the "ended" signal never came, move on.
+let stuckAtEnd = 0;
+setInterval(() => {
+  if (!engine.streaming || !engine.playing || !(engine.duration > 0) || engine.position < engine.duration - 0.6) {
+    stuckAtEnd = 0;
+    return;
+  }
+  if (++stuckAtEnd >= 3) {
+    stuckAtEnd = 0;
+    engine.forceEnded();
+  }
+}, 1000);
+
 // Furthest point reached in the current song, saved as listened time.
 let furthest = 0;
 setInterval(() => {

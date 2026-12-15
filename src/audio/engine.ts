@@ -275,6 +275,14 @@ class SlowVerbEngine {
     this.streamDur = seconds;
     this.emit();
   }
+  /** The song is over even though the streamer didn't say so. */
+  forceEnded() {
+    if (!this.streaming) return;
+    try {
+      this.streamHandle?.pause();
+    } catch {}
+    this.streamEnded(this.loadToken);
+  }
   streamEnded(id: number) {
     if (id !== this.loadToken || !this.streaming) return;
     this.playing = false;
