@@ -81,7 +81,10 @@ class SlowVerbEngine {
     if (this.ctx) return this.ctx;
     if (Platform.OS === 'ios') {
       // 'playback' = keeps playing with the silent switch on and when the screen is locked.
-      AudioManager.setSystemOptions({ ios: { category: 'playback', mode: 'default', options: ['allowBluetoothA2DP', 'allowAirPlay'] } });
+      // No options: iOS refuses allowBluetoothA2DP / allowAirPlay with 'playback' (they're only for
+      // playAndRecord), which made the whole session fail = 'Failed to resume audio context'.
+      // Bluetooth and AirPlay work anyway with 'playback'.
+      AudioManager.setSystemOptions({ ios: { category: 'playback', mode: 'default', options: [] } });
     }
     const c = new AudioContext();
     const bass = c.createBiquadFilter();
@@ -142,12 +145,24 @@ class SlowVerbEngine {
   async play() {
     if (!this.buffer || !this.ctx) return;
     if (this.playing) return;
-    await this.ctx.resume();
+    await this.resumeContext();
     if (this.offset >= this.duration - 0.05) this.offset = 0;
     this.startSource(this.offset);
     this.playing = true;
     this.updateNotification();
     this.emit();
+  }
+
+  /** Resume the audio context; on iOS retry once after re-activating the audio session. */
+  private async resumeContext() {
+    const c = this.ctx!;
+    try {
+      await c.resume();
+    } catch (e) {
+      if (Platform.OS !== 'ios') throw e;
+      await AudioManager.setAudioSessionActivity(true);
+      await c.resume();
+    }
   }
 
   pause() {
