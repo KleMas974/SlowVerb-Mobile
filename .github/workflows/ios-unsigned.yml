@@ -27,6 +27,14 @@ jobs:
 
       - run: npm ci
 
+      # Expo SDK 58 needs a recent Xcode; runner images often default to an older one.
+      - name: Use the newest stable Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          X=$(ls -d /Applications/Xcode_*.app | grep -vi -e beta -e rc | sort -V | tail -1)
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+
       - name: Generate the native iOS project
         run: npx expo prebuild --platform ios --clean --no-install
 
@@ -39,7 +47,6 @@ jobs:
           WS=$(ls -d ios/*.xcworkspace | head -1)
           SCHEME=$(basename "$WS" .xcworkspace)
           echo "Workspace: $WS / scheme: $SCHEME"
-          set -o pipefail
           xcodebuild \
             -workspace "$WS" \
             -scheme "$SCHEME" \
@@ -48,7 +55,8 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build | tail -n 200
+            build > xcode.log 2>&1 || { grep -n -B3 -A25 -E "error:|error \[|Error:" xcode.log | head -300; tail -n 80 xcode.log; exit 1; }
+          tail -n 20 xcode.log
 
       - name: Package .ipa
         run: |

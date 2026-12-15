@@ -24,6 +24,9 @@ class SlowVerbEngine {
   private ctx: AudioContext | null = null;
   private buffer: AudioBuffer | null = null;
   private source: AudioBufferSourceNode | null = null;
+  // Each source plays through its own gain "gate" that we close ourselves on stop,
+  // so pause always silences it even if the source ignores stop() (web time-stretch).
+  private gate: GainNode | null = null;
   private sourceCorrected = false;
   private correctionFailed = false;
   private n!: {
@@ -203,7 +206,10 @@ class SlowVerbEngine {
       src = c.createBufferSource();
     }
     src.buffer = this.buffer;
-    src.connect(this.n.bass);
+    const gate = c.createGain();
+    src.connect(gate);
+    gate.connect(this.n.bass);
+    this.gate = gate;
     this.source = src;
     this.sourceCorrected = corrected;
     this.applySourceRate(true);
@@ -224,12 +230,20 @@ class SlowVerbEngine {
 
   private stopSource() {
     const src = this.source;
+    const gate = this.gate;
     this.source = null;
+    this.gate = null;
+    if (gate) {
+      gate.gain.value = 0;
+      gate.disconnect();
+    }
     if (src) {
       try {
         src.stop();
       } catch {}
-      src.disconnect();
+      try {
+        src.disconnect();
+      } catch {}
     }
   }
 
