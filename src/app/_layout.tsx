@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { pruneRemembered, repairNames } from '../lib/repair';
+import { getPlayerQueue } from '../audio/player';
 import { AppState, View } from 'react-native';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -41,6 +43,8 @@ export default function RootLayout() {
   };
 
   useEffect(() => {
+    repairNames();
+    pruneRemembered(getPlayerQueue());
     retryPending();
     inbox();
     const stopBackup = startAutoBackup();

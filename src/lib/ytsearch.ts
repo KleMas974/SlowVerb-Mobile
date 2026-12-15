@@ -67,10 +67,17 @@ export function cleanVideo(rawTitle: string, channel: string) {
     title = m[2];
   }
   title = title
-    .replace(/\s*[([](official|officiel|clip|lyrics?|paroles|audio|video|vidéo|visualizer|hd|4k|mv)[^)\]]*[)\]]/gi, '')
-    .replace(/\s*\|.*$/, '')
+    .replace(/\s*[([]\s*(official|officiel|music video|clip|lyrics?|paroles|audio|video|vidéo|visualizer|hd|4k|mv)[^)\]]*[)\]]/gi, '')
+    .replace(/\s*(\/\/|\|).*$/, '')
+    .replace(/\s+(clip officiel|official (music )?video|audio officiel)\s*$/i, '')
     .replace(/\s+/g, ' ')
     .trim();
+  // "Rimkus (ft. Ninho)" as the artist: the feat goes with the title.
+  const feat = artist.match(/\s*[([]?\s*\b(feat\.?|ft\.?)\s+([^)\]]+)[)\]]?\s*$/i);
+  if (feat && feat.index) {
+    artist = artist.slice(0, feat.index).trim();
+    title = `${title} (feat. ${feat[2].trim()})`;
+  }
   return { title: title || rawTitle, artist };
 }
 

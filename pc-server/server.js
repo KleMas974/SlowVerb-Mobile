@@ -94,8 +94,9 @@ function cleanYouTube(info) {
     const m = title.match(/^(.+?)\s+[-–—]\s+(.+)$/);
     if (m) { artist = artist || m[1]; title = m[2]; }
     title = title
-      .replace(/\s*[([](official|officiel|clip|lyrics?|paroles|audio|video|vidéo|visualizer|hd|4k|mv)[^)\]]*[)\]]/gi, '')
-      .replace(/\s*\|.*$/, '')
+      .replace(/\s*[([]\s*(official|officiel|music video|clip|lyrics?|paroles|audio|video|vidéo|visualizer|hd|4k|mv)[^)\]]*[)\]]/gi, '')
+      .replace(/\s*(\/\/|\|).*$/, '')
+      .replace(/\s+(clip officiel|official (music )?video|audio officiel)\s*$/i, '')
       .trim() || info.title;
   }
   artist = (artist || info.channel || info.uploader || '').replace(/\s*-\s*Topic$/i, '').trim() || 'Artiste inconnu';
@@ -139,7 +140,7 @@ async function resolveYtDlp(url) {
   if (j._type === 'playlist') {
     const entries = (j.entries || []).filter((e) => e && (e.url || e.id)).map((e) => ({
       url: e.url || `https://www.youtube.com/watch?v=${e.id}`,
-      meta: { title: e.title, duration: e.duration },
+      meta: { title: e.title, duration: e.duration, channel: e.channel || e.uploader || undefined },
     }));
     const thumbs = (j.thumbnails || []).filter((t) => t && t.url).sort((x, y) => (y.width || 0) - (x.width || 0));
     return { kind: 'playlist', title: j.title || 'Playlist', cover: thumbs[0]?.url || null, entries };
@@ -549,14 +550,21 @@ function listBackups() {
 
 // ---------- instant import: list a link's songs now, download each one only when it's played ----------
 const ytThumb = (u) => { const id = u && ytIdOf(u); return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null; };
+function cleanForList(info) {
+  const c = cleanYouTube({ ...info, channel: info.channel || info.uploader });
+  let { title, artist } = c;
+  const feat = artist.match(/\s*[([]?\s*\b(feat\.?|ft\.?)\s+([^)\]]+)[)\]]?\s*$/i);
+  if (feat && feat.index) { artist = artist.slice(0, feat.index).trim(); title = `${title} (feat. ${feat[2].trim()})`; }
+  return { title, artist: artist === 'Artiste inconnu' ? '' : artist };
+}
 async function resolveForPhone(url) {
   const r = await resolveLink(url);
   return {
     kind: r.kind, title: r.title, cover: r.cover || null,
     entries: r.entries.map((e) => ({
       entry: { key: e.key, url: e.url, meta: e.meta },
-      title: e.meta?.title || e.info?.title || '',
-      artist: e.meta?.artist || e.info?.artist || e.info?.uploader || '',
+      // YouTube playlists: "Artist - Title (Clip Officiel)" → split, like a downloaded song.
+      ...(e.meta?.artist ? { title: e.meta.title || '', artist: e.meta.artist } : (e.meta?.title || e.info?.title) ? cleanForList({ ...(e.info || {}), title: e.meta?.title || e.info.title, channel: e.meta?.channel || e.info?.channel }) : { title: '', artist: '' }),
       album: e.meta?.album || '',
       duration: e.meta?.duration || e.info?.duration || 0,
       art: e.meta?.art || ytThumb(e.url),

@@ -6,6 +6,7 @@ import * as Network from 'expo-network';
 import { File } from 'expo-file-system';
 import { artDir, deleteTrackFiles, saveDownloadedTrack } from './importer';
 import { addToLibrary, addToPlaylist, addTracks, createPlaylist, getLibrary, reorderPlaylist, setPlaylistImage, replaceTrack, setPC, Track, UNKNOWN_ALBUM, UNKNOWN_ARTIST } from './library';
+import { cleanVideo } from './ytsearch';
 
 export const PC_PORT = 47800;
 
@@ -131,8 +132,10 @@ export async function importInstant(pc: PCInfo, link: string, onProgress?: Progr
     const id = `lz:${e.entry.key || e.entry.url}`;
     ids.push(id);
     if (!lib.tracks[id] && !fresh.some((t) => t.id === id)) {
+      // YouTube playlists only give "Artist - Title (Clip Officiel)": split it like the search does.
+      const named = !e.artist && e.title ? cleanVideo(e.title, '') : { title: e.title, artist: e.artist };
       fresh.push({
-        id, title: e.title || 'Sans titre', artist: e.artist || UNKNOWN_ARTIST, album: e.album || UNKNOWN_ALBUM, duration: e.duration || 0,
+        id, title: named.title || 'Sans titre', artist: named.artist || UNKNOWN_ARTIST, album: e.album || UNKNOWN_ALBUM, duration: e.duration || 0,
         file: '', art: e.art ?? undefined, addedAt: now - i, source: 'lazy', lazy: e.entry,
       });
     }

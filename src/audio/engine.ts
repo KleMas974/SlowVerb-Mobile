@@ -62,7 +62,7 @@ class SlowVerbEngine {
 
   // ----- Crossfade: the ending song keeps playing in the background, fading out, while the next one fades in.
   fading: { uri: string; id: number } | null = null; // a stream still fading out (<StreamHost> keeps it alive)
-  private out: { handle?: AudioTagHandle | null; gate?: GainNode | null; source?: AudioBufferSourceNode | null; timer?: ReturnType<typeof setTimeout> } | null = null;
+  private out: { handle?: AudioTagHandle | null; gate?: GainNode | null; source?: AudioBufferSourceNode | null; timer?: ReturnType<typeof setTimeout>; until: number } | null = null;
   private fadeInSecs = 0;
   private fadeInUntil = 0;
 
@@ -169,6 +169,7 @@ class SlowVerbEngine {
 
   /** Resolves true when this track is ready, false if a newer load() replaced it. */
   async load(track: Track): Promise<boolean> {
+    this.cutLateFade();
     const c = this.ensureContext();
     const token = ++this.loadToken;
     this.stopSource();
@@ -194,6 +195,7 @@ class SlowVerbEngine {
 
   /** Start streaming a remote song. Resolves true when it can play, false if replaced, throws if it fails. */
   async loadStream(track: Track, durationHint = 0): Promise<boolean> {
+    this.cutLateFade();
     this.ensureContext();
     const token = ++this.loadToken;
     this.stopSource();
@@ -363,7 +365,7 @@ class SlowVerbEngine {
       const handle = this.streamHandle!;
       const gate = this.streamGate;
       this.fading = this.stream;
-      this.out = { handle, gate };
+      this.out = { handle, gate, until: Date.now() + secs * 1000 + 400 };
       if (gate) {
         gate.gain.setValueAtTime(gate.gain.value, c.currentTime);
         gate.gain.linearRampToValueAtTime(0, end);
@@ -380,7 +382,7 @@ class SlowVerbEngine {
       const gate = this.gate!;
       this.source = null; // its "ended" is no longer the live song's
       this.gate = null;
-      this.out = { source, gate };
+      this.out = { source, gate, until: Date.now() + secs * 1000 + 400 };
       gate.gain.setValueAtTime(gate.gain.value, c.currentTime);
       gate.gain.linearRampToValueAtTime(0, end);
     }
@@ -391,6 +393,11 @@ class SlowVerbEngine {
     out.timer = setTimeout(() => this.out === out && this.finishFade(), secs * 1000 + 200);
     this.emit();
     return true;
+  }
+
+  /** Safety: a fade that should be over (timer missed, app in background…) is cut now. */
+  cutLateFade() {
+    if (this.out && Date.now() > this.out.until) this.finishFade();
   }
 
   /** Silence and let go of the song that was fading out. */
@@ -484,6 +491,7 @@ class SlowVerbEngine {
   }
 
   pause() {
+    this.finishFade(); // pause = silence, also the song that was fading out
     if (!this.playing) return;
     if (this.streaming) {
       this.streamPos = this.position;

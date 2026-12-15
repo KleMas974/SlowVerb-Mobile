@@ -40,6 +40,8 @@ export function usePlayer() {
   );
 }
 
+export const getPlayerQueue = () => s.queue;
+
 export function currentTrack(): Track | null {
   const id = s.queue[s.index];
   return (id && getLibrary().tracks[id]) || null;
@@ -60,6 +62,7 @@ setInterval(() => {
 // Safety net: if a streamed song reached its end but the "ended" signal never came, move on.
 let stuckAtEnd = 0;
 setInterval(() => {
+  engine.cutLateFade(); // a crossfade never lasts longer than planned
   if (!engine.streaming || !engine.playing || !(engine.duration > 0) || engine.position < engine.duration - 0.6) {
     stuckAtEnd = 0;
     return;

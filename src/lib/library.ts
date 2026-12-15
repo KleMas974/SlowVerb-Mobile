@@ -149,6 +149,14 @@ export function removeTrack(id: string) {
   });
 }
 
+/** Forget several remembered songs at once (they're in no list: nothing else changes). */
+export function forgetTracks(ids: string[]) {
+  if (!ids.length) return;
+  const tracks = { ...state.tracks };
+  ids.forEach((id) => delete tracks[id]);
+  set({ ...state, tracks });
+}
+
 // ---------- Likes ----------
 export function toggleLike(id: string) {
   const liked = state.liked.includes(id) ? state.liked.filter((x) => x !== id) : [id, ...state.liked];
