@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { MiniPlayer } from '../../ui/MiniPlayer';
+import { JamBar } from '../../ui/Together';
 import { SceneBackground } from '../../ui/Background';
 import { Pop, PressableScale } from '../../ui/motion';
 import { C, themed, withAlpha } from '../../ui/theme';
@@ -26,6 +27,7 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
   const activeName = lastTab.current;
   return (
     <LinearGradient colors={[withAlpha(C.bg, 0), withAlpha(C.bg, 0.9), C.bg]} locations={[0, 0.3, 0.55]} style={s.wrap}>
+      <JamBar />
       <MiniPlayer />
       <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         {TABS.map((t) => {

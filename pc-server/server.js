@@ -417,8 +417,8 @@ fs.mkdirSync(INBOX, { recursive: true });
 let devices = {};
 try { devices = JSON.parse(fs.readFileSync(DEVICES, 'utf8')); } catch {}
 const safeDevice = (d) => (typeof d === 'string' && /^[\w-]{6,64}$/.test(d) ? d : null);
-function seeDevice(id, name) {
-  devices[id] = { name: String(name || 'iPhone').slice(0, 40), lastSeen: Date.now() };
+function seeDevice(id, name, platform) {
+  devices[id] = { name: String(name || 'iPhone').slice(0, 40), lastSeen: Date.now(), platform: ['ios', 'android', 'web'].includes(platform) ? platform : devices[id]?.platform };
   fs.writeFileSync(DEVICES, JSON.stringify(devices));
 }
 const deviceList = () => Object.entries(devices).map(([id, d]) => ({ id, ...d })).sort((a, b) => b.lastSeen - a.lastSeen);
@@ -430,6 +430,92 @@ const fileForKey = (key) => {
   if (!ext) return null;
   return { audio: `/files/${encodeURIComponent(k + ext)}`, art: fs.existsSync(path.join(MUSIC, k + '.cover.jpg')) ? `/files/${encodeURIComponent(k + '.cover.jpg')}` : null };
 };
+// ---------- together: shared playlists, Jam, duo stats ----------
+const SHARED = path.join(DATA, 'shared.json');
+let shared = {};
+try { shared = JSON.parse(fs.readFileSync(SHARED, 'utf8')); } catch {}
+const saveShared = () => fs.writeFileSync(SHARED, JSON.stringify(shared));
+const cleanItem = (i) => ({ key: path.basename(String(i.key)), title: String(i.title || '').slice(0, 200), artist: String(i.artist || '').slice(0, 200), album: String(i.album || '').slice(0, 200), duration: Number(i.duration) || 0 });
+const sharedForPhone = (p) => ({ ...p, items: p.items.map((i) => { const f = fileForKey(i.key); return f && { ...i, ...f }; }).filter(Boolean) });
+
+// One Jam at a time (it's for the two of them). Kept in memory: a PC restart ends it.
+let jam = null;
+
+// Duo stats read the phones' latest backups (plays are in there). Cached per backup file.
+const backupCache = new Map();
+function latestState(d) {
+  const dir = backupDir(d);
+  if (!fs.existsSync(dir)) return null;
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort();
+  if (!files.length) return null;
+  const file = path.join(dir, files[files.length - 1]);
+  const c = backupCache.get(d);
+  if (c && c.file === file) return c.doc;
+  try {
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+    backupCache.set(d, { file, doc });
+    return doc;
+  } catch { return null; }
+}
+const songKey = (t) => `${String(t.title || '').toLowerCase().replace(/\s*[([].*?[)\]]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()}|${String(t.artist || '').toLowerCase().split(/[,&]| feat/)[0].trim()}`;
+function periodStart(p) {
+  const now = new Date();
+  if (p === 'day') return Date.now() - 3 * 24 * 3600e3;
+  if (p === 'week') return Date.now() - 7 * 24 * 3600e3;
+  if (p === 'month') return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  return new Date(now.getFullYear(), 0, 1).getTime();
+}
+function duo(period) {
+  const from = periodStart(period);
+  const people = [];
+  // the two iPhones (not the app preview on the PC), most recently seen first
+  for (const d of Object.keys(devices).filter((x) => devices[x].platform !== 'web').sort((a, b) => devices[b].lastSeen - devices[a].lastSeen)) {
+    const doc = latestState(d);
+    if (!doc?.state) continue;
+    const st = doc.state;
+    const songs = new Map();
+    let seconds = 0;
+    const artists = new Map();
+    for (const p of st.plays || []) {
+      if (p.at < from) continue;
+      const t = st.tracks?.[p.trackId];
+      if (!t) continue;
+      const k = songKey(t);
+      const cur = songs.get(k) || { n: 0, title: t.title, artist: t.artist, key: p.trackId.startsWith('pc:') ? p.trackId.slice(3) : t.upKey || null, duration: t.duration };
+      cur.n++;
+      songs.set(k, cur);
+      seconds += p.seconds || 0;
+      artists.set(t.artist, (artists.get(t.artist) || 0) + 1);
+    }
+    if (!songs.size) { people.push({ device: d, name: devices[d].name, minutes: 0, top: [], topArtist: null, songs }); continue; }
+    people.push({
+      device: d,
+      name: devices[d].name,
+      minutes: Math.round(seconds / 60),
+      top: [...songs.values()].sort((a, b) => b.n - a.n).slice(0, 5),
+      topArtist: [...artists.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null,
+      songs,
+    });
+  }
+  // songs both of them played, ranked by the smaller count (a song "we" both love)
+  let common = [];
+  if (people.length >= 2) {
+    const [a, b] = people;
+    for (const [k, x] of a.songs) {
+      const y = b.songs.get(k);
+      if (y) common.push({ ...x, n: Math.min(x.n, y.n), total: x.n + y.n, key: x.key || y.key });
+    }
+    common.sort((p, q) => q.n - p.n || q.total - p.total);
+  }
+  const withFile = (s) => s && { ...s, ...(s.key ? fileForKey(s.key) || {} : {}) };
+  return {
+    period,
+    people: people.map(({ songs, ...p }) => ({ ...p, top: p.top.map(withFile) })),
+    common: common.slice(0, 10).map(withFile),
+    commonCount: common.length,
+  };
+}
+
 function readRaw(req, max) {
   return new Promise((resolve, reject) => {
     const chunks = []; let n = 0;
@@ -612,7 +698,7 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req);
       const d = safeDevice(b.device);
       if (!d) return send(res, 400, { error: 'appareil inconnu' });
-      seeDevice(d, b.name);
+      seeDevice(d, b.name, b.platform);
       return send(res, 200, { devices: deviceList(), inbox: readInbox(d).length });
     }
     const bm = u.pathname.match(/^\/api\/backup\/([\w-]+)$/);
@@ -660,7 +746,7 @@ const server = http.createServer(async (req, res) => {
         return f && { key: path.basename(String(i.key)), title: String(i.title || ''), artist: String(i.artist || ''), album: String(i.album || ''), duration: Number(i.duration) || 0, ...f };
       }).filter(Boolean);
       if (!items.length) return send(res, 400, { error: 'aucun son disponible sur le PC' });
-      const msg = { id: crypto.randomBytes(6).toString('hex'), from: String(b.fromName || 'Quelqu\'un').slice(0, 40), at: Date.now(), playlist: b.playlist ? String(b.playlist).slice(0, 80) : null, items };
+      const msg = { id: crypto.randomBytes(6).toString('hex'), from: String(b.fromName || 'Quelqu\'un').slice(0, 40), at: Date.now(), playlist: b.playlist ? String(b.playlist).slice(0, 80) : null, note: b.note ? String(b.note).slice(0, 300) : null, items };
       fs.writeFileSync(inboxFile(to), JSON.stringify([...readInbox(to), msg]));
       return send(res, 200, { sent: items.length });
     }
@@ -675,6 +761,51 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 200, { messages: readInbox(d) });
     }
+    // --- together ---
+    const sm = u.pathname.match(/^\/api\/shared\/([\w-]+)$/);
+    if (sm && safeDevice(sm[1])) {
+      const d = sm[1];
+      if (req.method === 'POST') {
+        const b = await readBody(req, 5e6);
+        const id = /^[\w-]{4,40}$/.test(b.id || '') ? b.id : crypto.randomBytes(6).toString('hex');
+        const old = shared[id];
+        if (old && !old.members.includes(d)) return send(res, 403, { error: 'playlist d\'un autre téléphone' });
+        const members = [...new Set([d, ...(old?.members || []), ...(Array.isArray(b.members) ? b.members.filter(safeDevice) : [])])].slice(0, 4);
+        shared[id] = { id, name: String(b.name || old?.name || 'Notre playlist').slice(0, 80), members, items: (Array.isArray(b.items) ? b.items : []).map(cleanItem).slice(0, 2000), at: Date.now(), by: devices[d]?.name || 'iPhone' };
+        saveShared();
+        return send(res, 200, { id, at: shared[id].at });
+      }
+      return send(res, 200, { playlists: Object.values(shared).filter((p) => p.members.includes(d)).map(sharedForPhone) });
+    }
+    if (u.pathname === '/api/jam') {
+      if (req.method === 'POST') {
+        const b = await readBody(req);
+        const d = safeDevice(b.device);
+        if (!d) return send(res, 400, { error: 'appareil inconnu' });
+        if (b.action === 'stop') { if (jam && jam.host === d) jam = null; return send(res, 200, { jam: null, now: Date.now() }); }
+        if (b.action === 'leave') { if (jam) delete jam.guests[d]; return send(res, 200, { jam, now: Date.now() }); }
+        if (b.action === 'join') {
+          if (!jam) return send(res, 404, { error: 'plus de Jam en cours' });
+          jam.guests[d] = devices[d]?.name || 'iPhone';
+          return send(res, 200, { jam, now: Date.now() });
+        }
+        // start / update: the host says what's playing
+        const t = b.track && cleanItem(b.track);
+        const f = t && fileForKey(t.key);
+        if (!f) return send(res, 400, { error: 'ce son n\'est pas sur le PC' });
+        if (b.action === 'start' || !jam || jam.host !== d) jam = { id: crypto.randomBytes(4).toString('hex'), host: d, hostName: devices[d]?.name || 'iPhone', guests: {} };
+        Object.assign(jam, { track: { ...t, ...f }, pos: Math.max(0, Number(b.pos) || 0), playing: !!b.playing, speed: Number(b.speed) || 1, at: Date.now() });
+        return send(res, 200, { jam, now: Date.now() });
+      }
+      // a host that went silent for 2 minutes has left
+      if (jam && Date.now() - jam.at > 120e3 && !jam.playing) jam = null;
+      return send(res, 200, { jam, now: Date.now() });
+    }
+    if (u.pathname === '/api/duo') {
+      const p = ['day', 'week', 'month', 'year'].includes(u.searchParams.get('period')) ? u.searchParams.get('period') : 'week';
+      return send(res, 200, duo(p));
+    }
+
     // Search relay for the app's web preview only (browsers can't call YouTube directly). Fixed targets.
     const ym = u.pathname.match(/^\/api\/yt\/(music|web|music-browse)$/);
     if (ym && req.method === 'POST') {

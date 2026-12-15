@@ -11,9 +11,9 @@ import {
 import { artDir, musicDir } from './importer';
 import { findPC, savePCItem } from './pc';
 
-export type Phone = { id: string; name: string; lastSeen: number };
+export type Phone = { id: string; name: string; lastSeen: number; platform?: string };
 export type BackupInfo = { device: string; name: string; at: number; songs: number; playlists: number };
-type InboxMessage = { id: string; from: string; at: number; playlist: string | null; items: Parameters<typeof savePCItem>[1][] };
+type InboxMessage = { id: string; from: string; at: number; playlist: string | null; note?: string | null; items: Parameters<typeof savePCItem>[1][] };
 
 const myName = () => getLibrary().profile?.name?.trim() || 'iPhone';
 
@@ -33,13 +33,14 @@ async function json<T>(url: string, init?: RequestInit): Promise<T> {
 export async function hello(b?: string | null): Promise<{ devices: Phone[]; inbox: number } | null> {
   b = b ?? (await base());
   if (!b) return null;
-  return json(`${b}/api/hello`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device: deviceId(), name: myName() }) });
+  return json(`${b}/api/hello`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device: deviceId(), name: myName(), platform: Platform.OS }) });
 }
 
 export async function otherPhones(): Promise<Phone[]> {
   const r = await hello(await base(true));
   if (!r) throw new Error('PC introuvable : il faut être sur le Wi-Fi (ou Tailscale) avec le PC allumé');
-  return r.devices.filter((d) => d.id !== deviceId());
+  // the app preview on the PC only shows up for the preview itself
+  return r.devices.filter((d) => d.id !== deviceId() && (d.platform !== 'web' || Platform.OS === 'web'));
 }
 
 // ---------- songs imported from Files: keep a copy on the PC ----------
@@ -93,6 +94,9 @@ async function ensureOnPC(b: string, tracks: Track[], onProgress?: (done: number
   }
   return keys;
 }
+
+/** PC key of each of these songs (uploads imported files once). */
+export const ensureKeys = (b: string, tracks: Track[]) => ensureOnPC(b, tracks);
 
 // ---------- backup ----------
 let backingUp = false;
@@ -189,7 +193,7 @@ export async function restoreBackup(device: string): Promise<number> {
 }
 
 // ---------- send to the other phone ----------
-export async function sendToPhone(to: Phone, trackIds: string[], playlist?: string, onProgress?: (done: number, total: number, label: string) => void) {
+export async function sendToPhone(to: Phone, trackIds: string[], playlist?: string, onProgress?: (done: number, total: number, label: string) => void, note?: string) {
   const b = await base(true);
   if (!b) throw new Error('PC introuvable : il faut être sur le Wi-Fi (ou Tailscale) avec le PC allumé');
   const tracks = trackIds.map((id) => getLibrary().tracks[id]).filter(Boolean);
@@ -199,10 +203,15 @@ export async function sendToPhone(to: Phone, trackIds: string[], playlist?: stri
   const r = await json<{ sent: number }>(`${b}/api/send`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: deviceId(), fromName: myName(), to: to.id, playlist: playlist ?? null, items }),
+    body: JSON.stringify({ from: deviceId(), fromName: myName(), to: to.id, playlist: playlist ?? null, note: note?.trim() || null, items }),
   });
   return { sent: r.sent, skipped: tracks.length - r.sent };
 }
+
+export type Note = { from: string; text: string; trackId: string; playlist: string | null };
+let noteHandler: ((n: Note) => void) | null = null;
+/** Who shows the little messages that come with a sent song. */
+export const onNote = (fn: (n: Note) => void) => (noteHandler = fn);
 
 /** Fetch what the other phone sent us. Returns a short summary for the toast, or null. */
 export async function checkInbox(): Promise<string | null> {
@@ -227,6 +236,7 @@ export async function checkInbox(): Promise<string | null> {
       const existing = getLibrary().playlists.find((p) => p.name === name);
       if (existing) addToPlaylist(existing.id, ids.filter((id) => !existing.trackIds.includes(id)));
       else createPlaylist(name, ids);
+      if (m.note) noteHandler?.({ from: m.from, text: m.note, trackId: ids[0], playlist: m.playlist });
       summary.push(m.playlist ? `${m.from} t'a envoyé la playlist « ${m.playlist} »` : `${m.from} t'a envoyé ${ids.length} son${ids.length > 1 ? 's' : ''}`);
     }
     done.push(m.id);

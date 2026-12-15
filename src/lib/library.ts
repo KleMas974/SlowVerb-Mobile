@@ -27,6 +27,7 @@ export type Playlist = {
   createdAt: number;
   updatedAt: number;
   image?: string; // cover picture: a file name in the art folder, or a web URL
+  shared?: { id: string; at: number; synced: number }; // shared with the other phone: PC version + when we last synced
   pin?: { at: number; effect?: 'none' | 'glow' | 'sparkles' | 'hearts' | 'rainbow'; color?: string }; // pinned on top of the Bibliothèque
 };
 
@@ -178,6 +179,20 @@ export function reorderPlaylist(id: string, ordered: string[]) {
 
 export function removeFromPlaylist(id: string, trackId: string) {
   editPlaylist(id, (p) => ({ ...p, trackIds: p.trackIds.filter((t) => t !== trackId) }));
+}
+
+/** Link a playlist to its shared copy on the PC (doesn't count as an edit). */
+export function setPlaylistShared(id: string, shared: { id: string; at: number } | null) {
+  set({ ...state, playlists: state.playlists.map((p) => (p.id === id ? { ...p, shared: shared ? { ...shared, synced: Date.now() } : undefined } : p)) });
+}
+
+/** The shared copy changed on the other phone: take its songs (doesn't count as an edit here). */
+export function setSharedTracks(id: string, trackIds: string[], at: number, name?: string) {
+  const now = Date.now();
+  set({
+    ...state,
+    playlists: state.playlists.map((p) => (p.id === id && p.shared ? { ...p, trackIds, name: name ?? p.name, updatedAt: now, shared: { ...p.shared, at, synced: now } } : p)),
+  });
 }
 
 /** Pin / unpin a playlist, or change its frame (effect, color). */

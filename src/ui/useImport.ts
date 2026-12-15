@@ -97,12 +97,12 @@ export function toast(message: string, ms = 4500) {
 }
 
 /** Send songs / a playlist to the other phone through the PC. */
-export async function runSend(to: { id: string; name: string; lastSeen: number }, trackIds: string[], playlist?: string) {
+export async function runSend(to: { id: string; name: string; lastSeen: number }, trackIds: string[], playlist?: string, note?: string) {
   if (st.busy) return;
   set({ busy: true, done: 0, total: trackIds.length, message: null, label: `Envoi à ${to.name}…` });
   try {
     const { sendToPhone } = await import('../lib/sync');
-    const r = await sendToPhone(to, trackIds, playlist, (done, total, label) => set({ done, total, label: `Copie sur le PC : ${label}` }));
+    const r = await sendToPhone(to, trackIds, playlist, (done, total, label) => set({ done, total, label: `Copie sur le PC : ${label}` }), note);
     set({
       busy: false,
       label: null,

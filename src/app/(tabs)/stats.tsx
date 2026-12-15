@@ -12,6 +12,7 @@ import { Avatar } from '../../ui/Avatar';
 import { CollectionCover, TrackCover } from '../../ui/Cover';
 import { BOTTOM_SPACE, EmptyState, SectionTitle } from '../../ui/common';
 import { C, themed, withAlpha } from '../../ui/theme';
+import { DuoRecap } from '../../ui/Together';
 
 type Range = 'week' | 'month' | 'year' | 'all';
 const RANGE_LABEL: Record<Range, string> = { week: '7 jours', month: 'Ce mois-ci', year: 'Cette année', all: 'Depuis le début' };
@@ -144,6 +145,7 @@ export default function Profile() {
             })}
           </>
         )}
+        <DuoRecap />
       </View>
     </ScrollView>
   );

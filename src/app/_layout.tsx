@@ -10,7 +10,9 @@ import { AppBackground, SceneBackground } from '../ui/Background';
 import { applyTheme, C, themeVersion } from '../ui/theme';
 import { getLibrary, useLibrary } from '../lib/library';
 import { runPendingLinks, toast } from '../ui/useImport';
-import { checkInbox, startAutoBackup } from '../lib/sync';
+import { checkInbox, onNote, startAutoBackup } from '../lib/sync';
+import { startJamLoop, startSharedSync, syncShared } from '../lib/together';
+import { openNote } from '../ui/Sheets';
 
 // Links pasted away from home are fetched when the app opens / comes back.
 const retryPending = () => runPendingLinks(getLibrary().pendingLinks ?? []);
@@ -18,7 +20,10 @@ const retryPending = () => runPendingLinks(getLibrary().pendingLinks ?? []);
 const inbox = () =>
   checkInbox()
     .then((m) => m && toast(m, 7000))
+    .then(() => syncShared())
+    .then((m) => m && toast(m, 7000))
     .catch(() => {});
+onNote(openNote);
 
 export default function RootLayout() {
   const lib = useLibrary();
@@ -41,9 +46,11 @@ export default function RootLayout() {
     retryPending();
     inbox();
     const stopBackup = startAutoBackup();
+    const stopShared = startSharedSync();
+    const stopJam = startJamLoop();
     const poll = setInterval(inbox, 60_000);
     const sub = AppState.addEventListener('change', (st) => st === 'active' && (retryPending(), inbox()));
-    return () => (sub.remove(), stopBackup(), clearInterval(poll));
+    return () => (sub.remove(), stopBackup(), stopShared(), stopJam(), clearInterval(poll));
   }, []);
 
   return (

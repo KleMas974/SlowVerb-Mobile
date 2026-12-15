@@ -7,7 +7,7 @@ import { getAudioDuration } from 'react-native-audio-api';
 import { addTracks, getLibrary, isOnline, newId, Track, UNKNOWN_ALBUM, UNKNOWN_ARTIST } from './library';
 
 // Songs streamed from SlowVerb PC keep a path (/files/…): the PC address can change (home Wi-Fi / Tailscale).
-const fromPC = (p: string) => `http://${getLibrary().pc?.address ?? 'localhost:47800'}${p}`;
+export const fromPC = (p: string) => `http://${getLibrary().pc?.address ?? 'localhost:47800'}${p}`;
 import { guessFromFileName, readTags, Tags } from './tags';
 
 export const musicDir = () => new Directory(Paths.document, 'music');

@@ -12,6 +12,7 @@ import { Avatar } from '../../ui/Avatar';
 import { CollectionCover, TrackCover } from '../../ui/Cover';
 import { BOTTOM_SPACE, EmptyState, ImportButton, SectionTitle } from '../../ui/common';
 import { C, mix, themed } from '../../ui/theme';
+import { SonDuJour } from '../../ui/Together';
 
 const open = (id: string) => router.push(`/collection/${encodeURIComponent(id)}`);
 type Filter = 'all' | 'music' | 'playlists';
@@ -100,6 +101,8 @@ export default function Home() {
               </PressableScale>
             ))}
           </FadeIn>
+
+          <SonDuJour />
 
           {/* "Ton année" banner → Profil (live stats) */}
           <FadeIn index={3}>
