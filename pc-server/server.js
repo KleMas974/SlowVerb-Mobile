@@ -240,7 +240,11 @@ async function searchYouTubeMusic(meta) {
   const out = await run(YTDLP, [...YT_BASE, '-J', '--flat-playlist', '--playlist-items', '1-5',
     '--', `https://music.youtube.com/search?q=${encodeURIComponent(q)}#songs`]);
   const j = JSON.parse(out);
-  const hit = (j.entries || []).find((e) => e && e.id);
+  const hits = (j.entries || []).filter((e) => e && e.id);
+  // Same length as on Spotify/Deezer (±4 s) = the studio version, not a live / remix / sped-up one.
+  const want = Number(meta.duration) || 0;
+  const close = want ? hits.filter((e) => e.duration && Math.abs(e.duration - want) <= 4).sort((x, y) => Math.abs(x.duration - want) - Math.abs(y.duration - want)) : [];
+  const hit = close.find((e) => hits.indexOf(e) < 3) || hits[0];
   if (!hit) throw new Error(`Introuvable : ${q}`);
   return hit.id;
 }
