@@ -12,7 +12,8 @@ import { DEFAULT_FX, FxParams, PRESETS } from '../audio/presets';
 import { currentTrack, cycleRepeat, next, previous, toggleShuffle, togglePlay, usePlayer } from '../audio/player';
 import { resolveCollection, toggleLike, useLibrary } from '../lib/library';
 import { coverSeed, TrackCover } from '../ui/Cover';
-import { openTrackMenu } from '../ui/Sheets';
+import { openSleep, openTrackMenu } from '../ui/Sheets';
+import { sleepLeft, useSleep } from '../audio/sleep';
 import { IconButton } from '../ui/common';
 import { C, themed, colorsFor, fmtTime, mix } from '../ui/theme';
 import { useCoverColor } from '../ui/coverColor';
@@ -67,6 +68,8 @@ export default function Player() {
   const land = width > height;
   const swipe = useSwipeDown(close);
   const fx = useGirly();
+  const sleep = useSleep();
+  const sleepOn = !!sleep.at || sleep.endOfSong;
   const [fxOpen, setFxOpen] = useState(false);
   const [seeking, setSeeking] = useState<number | null>(null);
   useTicker(engine.playing && seeking === null, 300);
@@ -118,6 +121,10 @@ export default function Player() {
               {source?.title ?? 'Ta bibliothèque'}
             </Text>
           </View>
+          <PressableScale hitSlop={8} scaleTo={0.85} onPress={openSleep} style={s.moon}>
+            <Ionicons name={sleepOn ? 'moon' : 'moon-outline'} size={21} color={sleepOn ? C.accent : C.text} />
+            {sleepOn && <Text style={s.moonText}>{sleep.endOfSong ? 'fin' : fmtTime(sleepLeft())}</Text>}
+          </PressableScale>
           <IconButton icon="ellipsis-horizontal" size={24} onPress={() => openTrackMenu(t.id)} />
         </View>
 
@@ -255,6 +262,8 @@ const s = themed(() => ({
   root: { flex: 1, backgroundColor: C.bg },
   top: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   landRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 28 },
+  moon: { flexDirection: 'row', alignItems: 'center', gap: 4, marginRight: 4 },
+  moonText: { color: C.accent, fontSize: 12, fontWeight: '800' },
   topSmall: { color: C.sub, fontSize: 10, fontWeight: '700', letterSpacing: 1 },
   topBig: { color: C.text, fontSize: 13, fontWeight: '700', marginTop: 2 },
   artWrap: { alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 24, shadowOffset: { width: 0, height: 10 }, elevation: 14 },

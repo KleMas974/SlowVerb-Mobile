@@ -393,6 +393,17 @@ class SlowVerbEngine {
     this.emit();
   }
 
+  private master = 1;
+  /** Overall volume 0..1 (the sleep timer fades it out). */
+  setMasterVolume(v: number) {
+    v = Math.max(0, Math.min(1, v));
+    if (v === this.master) return;
+    this.master = v;
+    if (this.ctx) setParam(this.ctx, this.n.out.gain, 0.95 * v, false);
+    // A stream that couldn't be routed through the chain has its own volume.
+    if (this.streaming && !this.streamRouted) this.streamHandle?.setVolume(v);
+  }
+
   setFx(patch: Partial<FxParams>) {
     const prev = this.fx;
     const pos = this.position; // read before speed changes
@@ -505,7 +516,7 @@ class SlowVerbEngine {
     setParam(c, this.n.tone.frequency, 20000 * Math.pow(1200 / 20000, tone), force);
     setParam(c, this.n.dry.gain, Math.cos((mix * Math.PI) / 2), force);
     setParam(c, this.n.wet.gain, Math.sin((mix * Math.PI) / 2) * 1.4, force);
-    setParam(c, this.n.out.gain, 0.95, force);
+    setParam(c, this.n.out.gain, 0.95 * this.master, force);
     if (room !== this.roomLoaded) {
       this.n.conv.buffer = this.getIR(room);
       this.roomLoaded = room;

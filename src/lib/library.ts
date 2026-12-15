@@ -27,6 +27,7 @@ export type Playlist = {
   createdAt: number;
   updatedAt: number;
   image?: string; // cover picture: a file name in the art folder, or a web URL
+  pin?: { at: number; effect?: 'none' | 'glow' | 'sparkles' | 'hearts' | 'rainbow'; color?: string }; // pinned on top of the Bibliothèque
 };
 
 // One entry per listen (counted after 30 s or half the song).
@@ -177,6 +178,11 @@ export function reorderPlaylist(id: string, ordered: string[]) {
 
 export function removeFromPlaylist(id: string, trackId: string) {
   editPlaylist(id, (p) => ({ ...p, trackIds: p.trackIds.filter((t) => t !== trackId) }));
+}
+
+/** Pin / unpin a playlist, or change its frame (effect, color). */
+export function setPlaylistPin(id: string, pin: Playlist['pin'] | null) {
+  set({ ...state, playlists: state.playlists.map((p) => (p.id === id ? { ...p, pin: pin ?? undefined } : p)) });
 }
 
 export function deletePlaylist(id: string) {

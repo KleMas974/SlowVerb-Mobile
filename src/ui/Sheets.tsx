@@ -17,7 +17,15 @@ import {
   removeTrack,
   toggleLike,
   useLibrary,
+  setPlaylistPin,
+  renamePlaylist,
+  deletePlaylist,
+  resolveCollection,
 } from '../lib/library';
+import { CollectionCover } from './Cover';
+import { Frame, FRAME_COLORS, FRAME_EFFECTS } from './Pinned';
+import { setSleep, sleepLeft, useSleep } from '../audio/sleep';
+import { fmtTime } from './theme';
 import { deleteTrackFiles } from '../lib/importer';
 import { addToQueue, forgetTrack, playNext } from '../audio/player';
 import { TrackCover } from './Cover';
@@ -32,6 +40,8 @@ type Sheet =
   | { kind: 'addTo'; trackIds: string[] }
   | { kind: 'sendTo'; trackIds: string[]; playlist?: string }
   | { kind: 'version'; trackId: string }
+  | { kind: 'playlist'; id: string }
+  | { kind: 'sleep' }
   | { kind: 'prompt'; title: string; initial?: string; placeholder?: string; confirm: string; onSubmit: (v: string) => void }
   | { kind: 'confirm'; title: string; message: string; confirm: string; onConfirm: () => void }
   | null;
@@ -44,6 +54,8 @@ const setSheet = (s: Sheet) => {
 };
 
 export const openTrackMenu = (trackId: string, playlistId?: string) => setSheet({ kind: 'track', trackId, playlistId });
+export const openPlaylistMenu = (id: string) => setSheet({ kind: 'playlist', id });
+export const openSleep = () => setSheet({ kind: 'sleep' });
 export const openAddTo = (trackIds: string[]) => setSheet({ kind: 'addTo', trackIds });
 export const openSendTo = (trackIds: string[], playlist?: string) => setSheet({ kind: 'sendTo', trackIds, playlist });
 export const openPrompt = (title: string, confirm: string, onSubmit: (v: string) => void, initial?: string, placeholder?: string) =>
@@ -74,6 +86,8 @@ export function Sheets() {
           {sheet?.kind === 'addTo' && <AddTo trackIds={sheet.trackIds} />}
           {sheet?.kind === 'sendTo' && <SendTo trackIds={sheet.trackIds} playlist={sheet.playlist} />}
           {sheet?.kind === 'version' && <PickVersion trackId={sheet.trackId} />}
+          {sheet?.kind === 'playlist' && <PlaylistMenu id={sheet.id} />}
+          {sheet?.kind === 'sleep' && <SleepMenu />}
           {sheet?.kind === 'prompt' && <Prompt {...sheet} />}
           {sheet?.kind === 'confirm' && <Confirm {...sheet} />}
         </View>
@@ -267,6 +281,90 @@ function Prompt({ title, initial, placeholder, confirm, onSubmit }: { title: str
   );
 }
 
+function PlaylistMenu({ id }: { id: string }) {
+  const lib = useLibrary();
+  const p = lib.playlists.find((x) => x.id === id);
+  const col = resolveCollection(lib, 'pl:' + id);
+  if (!p || !col) return null;
+  const pin = p.pin;
+  const effect = pin?.effect ?? 'glow';
+  const color = pin?.color ?? C.accent;
+  const upd = (patch: Partial<NonNullable<typeof pin>>) => setPlaylistPin(id, { at: pin?.at ?? Date.now(), effect, color, ...patch });
+  return (
+    <ScrollView style={{ maxHeight: 560 }}>
+      <View style={[s.head, { borderBottomWidth: 0 }]}>
+        <View style={{ padding: 8 }}>
+          {pin ? (
+            <Frame effect={effect} color={color} size={64}>
+              <CollectionCover col={col} lib={lib} size={64} radius={10} />
+            </Frame>
+          ) : (
+            <CollectionCover col={col} lib={lib} size={64} radius={10} />
+          )}
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.headTitle} numberOfLines={1}>{col.title}</Text>
+          <Text style={s.headSub}>{col.trackIds.length} titres</Text>
+        </View>
+      </View>
+      <Row icon={pin ? 'pin' : 'pin-outline'} label={pin ? 'Désépingler' : 'Épingler en haut de la Bibliothèque'} onPress={() => (pin ? setPlaylistPin(id, null) : upd({ at: Date.now() }))} />
+      {pin && (
+        <View style={{ paddingHorizontal: 20, gap: 10, paddingBottom: 8 }}>
+          <Text style={s.headSub}>Effet du cadre</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {FRAME_EFFECTS.map((f) => (
+              <Pressable key={f.key} onPress={() => upd({ effect: f.key })} style={[s.chip, effect === f.key && { backgroundColor: C.accent, borderColor: C.accent }]}>
+                <Text style={[s.chipText, effect === f.key && { color: C.onAccent }]}>{f.emoji} {f.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={s.headSub}>Couleur du cadre</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            {FRAME_COLORS.map((c) => (
+              <Pressable key={c} onPress={() => upd({ color: c })} style={[s.dot, { backgroundColor: c, borderColor: color === c ? C.text : 'transparent' }]} />
+            ))}
+          </View>
+        </View>
+      )}
+      <Row icon="pencil-outline" label="Renommer" onPress={() => openPrompt('Renommer la playlist', 'Renommer', (name) => renamePlaylist(id, name), p.name)} />
+      <Row icon="paper-plane-outline" label="Envoyer à…" onPress={() => setSheet({ kind: 'sendTo', trackIds: p.trackIds, playlist: p.name })} />
+      <Row
+        icon="trash-outline"
+        danger
+        label="Supprimer la playlist"
+        onPress={() => openConfirm('Supprimer la playlist ?', `« ${p.name} » sera supprimée (les sons restent dans ta bibliothèque).`, 'Supprimer', () => deletePlaylist(id))}
+      />
+    </ScrollView>
+  );
+}
+
+const SLEEP_CHOICES = [5, 10, 15, 30, 45, 60, 90];
+function SleepMenu() {
+  const sl = useSleep();
+  const on = !!sl.at || sl.endOfSong;
+  return (
+    <View>
+      <Text style={s.sheetTitle}>🌙 Minuteur de sommeil</Text>
+      {on && (
+        <Text style={[s.hint, { textAlign: 'center', paddingTop: 0 }]}>
+          {sl.endOfSong ? 'Arrêt à la fin de ce son' : `Arrêt dans ${fmtTime(sleepLeft())}`} · la musique baisse doucement avant.
+        </Text>
+      )}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 20, paddingBottom: 8 }}>
+        {SLEEP_CHOICES.map((m) => (
+          <Pressable key={m} style={s.chip} onPress={() => (setSleep(m), close(), toast(`🌙 La musique s’arrête dans ${m} min`))}>
+            <Text style={s.chipText}>{m < 60 ? `${m} min` : m === 60 ? '1 h' : '1 h 30'}</Text>
+          </Pressable>
+        ))}
+        <Pressable style={s.chip} onPress={() => (setSleep(0), close(), toast('🌙 La musique s’arrête à la fin de ce son'))}>
+          <Text style={s.chipText}>Fin du son</Text>
+        </Pressable>
+      </View>
+      {on && <Row icon="close-circle-outline" label="Arrêter le minuteur" onPress={() => (setSleep(null), close())} />}
+    </View>
+  );
+}
+
 function Confirm({ title, message, confirm, onConfirm }: { title: string; message: string; confirm: string; onConfirm: () => void }) {
   return (
     <View style={{ paddingHorizontal: 20 }}>
@@ -296,4 +394,7 @@ const s = themed(() => ({
   input: { backgroundColor: C.card, color: C.text, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, marginBottom: 14 },
   cta: { backgroundColor: C.accent, borderRadius: 24, paddingVertical: 13, alignItems: 'center', marginBottom: 8 },
   ctaText: { color: C.onAccent, fontWeight: '800', fontSize: 15 },
+  chip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 18, borderWidth: 1, borderColor: C.line, backgroundColor: C.card },
+  chipText: { color: C.text, fontWeight: '700', fontSize: 14 },
+  dot: { width: 32, height: 32, borderRadius: 16, borderWidth: 3 },
 }));

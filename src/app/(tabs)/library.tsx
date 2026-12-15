@@ -5,12 +5,13 @@ import { FadeIn, PressableScale } from '../../ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Collection, createPlaylist, deletePlaylist, groupBy, renamePlaylist, resolveCollection, useLibrary } from '../../lib/library';
+import { Collection, createPlaylist, groupBy, resolveCollection, useLibrary } from '../../lib/library';
 import { playList, usePlayer } from '../../audio/player';
 import { engine } from '../../audio/engine';
 import { Avatar } from '../../ui/Avatar';
 import { CollectionCover } from '../../ui/Cover';
-import { openConfirm, openPrompt } from '../../ui/Sheets';
+import { openPlaylistMenu, openPrompt } from '../../ui/Sheets';
+import { PinnedRow } from '../../ui/Pinned';
 import { runImport, runLinkImport } from '../../ui/useImport';
 import { BOTTOM_SPACE, EmptyState, IconButton, ImportButton } from '../../ui/common';
 import { C, themed } from '../../ui/theme';
@@ -64,13 +65,9 @@ export default function Library() {
     if (c.trackIds.length) playList(c.trackIds, 0, { sourceId: c.id });
   };
 
-  const menu = (c: Collection) => {
-    if (c.kind !== 'playlist') return open(c.id);
-    const id = c.id.slice(3);
-    openPrompt('Renommer la playlist', 'Renommer', (name) => renamePlaylist(id, name), c.title);
-  };
-
-  const removePl = (c: Collection) => openConfirm('Supprimer la playlist ?', `« ${c.title} » sera supprimée (les sons restent dans ta bibliothèque).`, 'Supprimer', () => deletePlaylist(c.id.slice(3)));
+  const menu = (c: Collection) => (c.kind === 'playlist' ? openPlaylistMenu(c.id.slice(3)) : open(c.id));
+  const removePl = menu; // long press = the playlist menu (pin, frame, rename, delete)
+  const pinnedIds = new Set(lib.playlists.filter((p) => p.pin).map((p) => 'pl:' + p.id));
 
   const cell = (width - 16 * 2 - 12) / 2;
   const label = (c: Collection) =>
@@ -130,6 +127,7 @@ export default function Library() {
           columnWrapperStyle={grid ? { gap: 12 } : undefined}
           keyExtractor={(c) => c.id}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: BOTTOM_SPACE, gap: grid ? 16 : 0 }}
+          ListHeaderComponent={filter === 'all' || filter === 'playlists' ? <PinnedRow lib={lib} /> : undefined}
           ListFooterComponent={
             grid ? undefined : (
               <PressableScale style={s.row} onPress={newPlaylist}>
@@ -167,7 +165,7 @@ export default function Library() {
                     {c.title}
                   </Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3 }}>
-                    {(c.kind === 'liked' || c.kind === 'all') && <Ionicons name="pin" size={13} color={C.accent} />}
+                    {(c.kind === 'liked' || c.kind === 'all' || pinnedIds.has(c.id)) && <Ionicons name="pin" size={13} color={C.accent} />}
                     <Text style={s.sub} numberOfLines={1}>
                       {label(c)}
                     </Text>
