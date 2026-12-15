@@ -5,6 +5,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { engine } from '../audio/engine';
 import { currentTrack, next, togglePlay, usePlayer } from '../audio/player';
 import { toggleLike, useLibrary } from '../lib/library';
+import { burstHearts } from './Girly';
 import { coverSeed, TrackCover } from './Cover';
 import { C, colorsFor, mix, themed } from './theme';
 import { useTicker } from './useTicker';
@@ -40,7 +41,7 @@ export function MiniPlayer() {
             {t.artist}
           </Text>
         </View>
-        <Pressable hitSlop={10} onPress={() => toggleLike(t.id)}>
+        <Pressable hitSlop={10} onPress={(e) => (!liked && burstHearts(e.nativeEvent.pageX, e.nativeEvent.pageY), toggleLike(t.id))}>
           <Pop trigger={liked}>
             <Ionicons name={liked ? 'heart' : 'heart-outline'} size={25} color={liked ? C.accent : C.text} />
           </Pop>

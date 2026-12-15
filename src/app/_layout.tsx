@@ -4,6 +4,7 @@ import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Sheets } from '../ui/Sheets';
 import { StreamHost } from '../audio/StreamHost';
+import { HeartsLayer } from '../ui/Girly';
 import { ImportToast } from '../ui/common';
 import { AppBackground, SceneBackground } from '../ui/Background';
 import { applyTheme, C, themeVersion } from '../ui/theme';
@@ -94,6 +95,7 @@ export default function RootLayout() {
       <Sheets />
       <ImportToast />
       <StreamHost />
+      <HeartsLayer />
     </View>
   );
 }

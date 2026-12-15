@@ -1,6 +1,6 @@
 // Small shared building blocks for the screens.
 import { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View, GestureResponderEvent } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, themed } from './theme';
 import { FadeIn, PressableScale } from './motion';
@@ -26,7 +26,7 @@ export function Chip({ label, on, onPress }: { label: string; on?: boolean; onPr
   );
 }
 
-export function IconButton({ icon, onPress, size = 24, color = C.text }: { icon: keyof typeof Ionicons.glyphMap; onPress: () => void; size?: number; color?: string }) {
+export function IconButton({ icon, onPress, size = 24, color = C.text }: { icon: keyof typeof Ionicons.glyphMap; onPress: (e: GestureResponderEvent) => void; size?: number; color?: string }) {
   return (
     <PressableScale hitSlop={10} scaleTo={0.8} onPress={onPress}>
       <Ionicons name={icon} size={size} color={color} />

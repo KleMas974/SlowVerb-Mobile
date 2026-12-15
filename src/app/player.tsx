@@ -18,6 +18,7 @@ import { C, themed, colorsFor, fmtTime, mix } from '../ui/theme';
 import { useCoverColor } from '../ui/coverColor';
 import { LyricsCard } from '../ui/Lyrics';
 import { useTicker } from '../ui/useTicker';
+import { AmbientLayer, Aurora, burstHearts, Halo, titleFont, useGirly, Wave } from '../ui/Girly';
 
 const SLIDERS: { key: keyof FxParams; label: string; min: number; max: number; step: number; show: (v: number) => string }[] = [
   { key: 'speed', label: 'Vitesse', min: 0.5, max: 1.5, step: 0.01, show: (v) => `${Math.round(v * 100)} %` },
@@ -65,6 +66,7 @@ export default function Player() {
   const { width, height } = useWindowDimensions();
   const land = width > height;
   const swipe = useSwipeDown(close);
+  const fx = useGirly();
   const [fxOpen, setFxOpen] = useState(false);
   const [seeking, setSeeking] = useState<number | null>(null);
   useTicker(engine.playing && seeking === null, 300);
@@ -97,6 +99,7 @@ export default function Player() {
   return (
     <Animated.View style={[s.root, { transform: [{ translateY: swipe.dy }] }]} {...swipe.handlers}>
     <LinearGradient colors={[top, mix(top, '#000000', 0.72), C.bg]} locations={[0, 0.55, 1]} style={s.root}>
+      {fx.aurora && <Aurora color={top} />}
       <ScrollView
         onScroll={swipe.onScroll}
         scrollEventThrottle={16}
@@ -121,18 +124,24 @@ export default function Player() {
         <View style={land ? s.landRow : undefined}>
         <View style={land ? { width: art + 24 } : undefined}>
         <View style={[s.artWrap, { marginTop: land ? 14 : fxOpen ? 16 : 36 }]}>
-          <Animated.View style={{ transform: [{ scale: coverScale }] }}>
+          <Animated.View style={{ transform: [{ scale: coverScale }], alignItems: 'center', justifyContent: 'center' }}>
+            {fx.halo && <Halo size={fxOpen && !land ? art * 0.55 : art} color={top} playing={engine.playing} />}
             <FadeIn key={t.id} from={0}>
               <TrackCover track={t} size={fxOpen && !land ? art * 0.55 : art} radius={8} />
             </FadeIn>
           </Animated.View>
         </View>
+        {fx.wave && (
+          <View style={{ marginTop: 18 }}>
+            <Wave playing={engine.playing} color={C.text} width={Math.min(art, 200)} />
+          </View>
+        )}
         </View>
         <View style={land ? { flex: 1 } : undefined}>
 
         <View style={[s.titleRow, land && { marginTop: 14 }]}>
           <FadeIn key={t.id} from={6} style={{ flex: 1 }}>
-            <Text style={s.title} numberOfLines={1}>
+            <Text style={[s.title, { fontFamily: titleFont(fx) }]} numberOfLines={1}>
               {t.title}
             </Text>
             <Text style={s.artist} numberOfLines={1}>
@@ -140,7 +149,7 @@ export default function Player() {
             </Text>
           </FadeIn>
           <Pop trigger={liked}>
-            <IconButton icon={liked ? 'heart' : 'heart-outline'} size={28} color={liked ? C.accent : C.text} onPress={() => toggleLike(t.id)} />
+            <IconButton icon={liked ? 'heart' : 'heart-outline'} size={28} color={liked ? C.accent : C.text} onPress={(e) => (!liked && burstHearts(e.nativeEvent.pageX, e.nativeEvent.pageY), toggleLike(t.id))} />
           </Pop>
         </View>
 
@@ -202,7 +211,10 @@ export default function Player() {
             {SLIDERS.map((sl) => (
               <View key={sl.key} style={{ marginTop: 10 }}>
                 <View style={s.sliderHead}>
-                  <Text style={s.sliderLabel}>{sl.label}</Text>
+                  <Text style={s.sliderLabel}>
+                    {sl.label}
+                    {sl.key === 'pitch' && engine.upgrading ? '  · préparation…' : ''}
+                  </Text>
                   {/* Tap the value to put this setting back to normal. */}
                   <PressableScale hitSlop={10} scaleTo={0.85} onPress={() => engine.setFx({ [sl.key]: DEFAULT_FX[sl.key] })}>
                     <Text style={s.sliderValue}>{sl.show(engine.fx[sl.key] as number)}</Text>
@@ -233,6 +245,7 @@ export default function Player() {
         </View>
         </View>
       </ScrollView>
+      <AmbientLayer fx={fx} />
     </LinearGradient>
     </Animated.View>
   );

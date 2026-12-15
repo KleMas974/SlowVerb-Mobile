@@ -49,7 +49,7 @@ type State = {
   lastBackup?: number; // when the library was last saved on the PC
 };
 
-export type ThemeSettings = { accent?: string; bg?: string; image?: string; dim?: number; blur?: number };
+export type ThemeSettings = { accent?: string; bg?: string; image?: string; dim?: number; blur?: number; fx?: import('../ui/Girly').GirlyFx };
 
 const EMPTY: State = { version: 1, tracks: {}, trackOrder: [], playlists: [], liked: [], plays: [] };
 

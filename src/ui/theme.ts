@@ -27,6 +27,18 @@ export const BACKGROUNDS = [
   { name: 'Brun', color: '#1a120b' },
 ] as const;
 
+/** Ready-made looks: one tap sets the main color and the background together. */
+export const READY_THEMES = [
+  { name: 'Barbie', emoji: '💖', accent: '#ff4fb8', bg: '#22081a' },
+  { name: 'Lavande', emoji: '💜', accent: '#c4b5fd', bg: '#15112a' },
+  { name: 'Pêche', emoji: '🍑', accent: '#ffb38a', bg: '#21130d' },
+  { name: 'Cerise', emoji: '🍒', accent: '#ff5470', bg: '#1d060b' },
+  { name: 'Bonbon', emoji: '🍬', accent: '#f9a8d4', bg: '#1b1028' },
+  { name: 'Menthe', emoji: '🌿', accent: '#6ee7b7', bg: '#06191a' },
+  { name: 'Océan', emoji: '🌊', accent: '#60a5fa', bg: '#061a26' },
+  { name: 'Minuit', emoji: '🌙', accent: '#a78bfa', bg: '#0b0e14' },
+] as const;
+
 export const DEFAULT_THEME = {
   accent: '#a78bfa',
   bg: '#0b0e14',
@@ -56,6 +68,27 @@ const luminance = (hex: string) => {
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
+export function hsl(h: number, s: number, l: number) {
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))))
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+export function hexToHsl(hex: string): [number, number, number] {
+  const [r, g, b] = hexToRgb(hex).map((v) => v / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (!d) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, s, l];
+}
 export const isHex = (s: string) => /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(s.trim());
 
 export const C = {

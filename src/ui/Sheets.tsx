@@ -1,5 +1,6 @@
 // App-wide bottom sheets: track options, "add to playlist", text prompt, confirm.
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { burstHearts } from './Girly';
 import { FadeIn } from './motion';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -110,7 +111,7 @@ function TrackMenu({ trackId, playlistId }: { trackId: string; playlistId?: stri
           <Text style={s.headSub} numberOfLines={1}>{t.artist}</Text>
         </View>
       </View>
-      <Row icon={liked ? 'heart' : 'heart-outline'} label={liked ? 'Retirer des titres likés' : 'Ajouter aux titres likés'} onPress={() => (toggleLike(trackId), close())} />
+      <Row icon={liked ? 'heart' : 'heart-outline'} label={liked ? 'Retirer des titres likés' : 'Ajouter aux titres likés'} onPress={() => (!liked && burstHearts(), toggleLike(trackId), close())} />
       <Row icon="add-circle-outline" label="Ajouter à une playlist" onPress={() => setSheet({ kind: 'addTo', trackIds: [trackId] })} />
       <Row icon="play-skip-forward-outline" label="Lire ensuite" onPress={() => (playNext(trackId), close())} />
       <Row icon="list-outline" label="Ajouter à la file d'attente" onPress={() => (addToQueue(trackId), close())} />
