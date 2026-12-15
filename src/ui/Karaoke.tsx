@@ -1,15 +1,27 @@
 // Karaoke pieces shared by the lyrics screen and the player's lyrics card.
+// The words fill up with a native animation (smooth, not driven by re-renders):
+// each line has one 0→1 value that runs in real time while the line is sung.
 import { memo, useEffect, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, StyleSheet, Text, TextStyle, View } from 'react-native';
+import { engine } from '../audio/engine';
 import { LyricLine } from '../lib/lyrics';
 
 /** A line, or a pause long enough for the "● ● ●" dots. */
 export type Row = { kind: 'line'; t: number; end: number; text: string; words: string[] } | { kind: 'gap'; t: number; end: number };
+export type RowState = 'past' | 'now' | 'next';
 
 const GAP = 4.5; // seconds of silence that earn dots
+const SWITCH = 0.1; // a line becomes "the one" this much before its time
+const LEAD = 0.08; // words light a hair early, like they're sung
 
-/** How long a line is actually sung: until the next one, but not longer than its words need. */
-const singTime = (text: string, until: number) => Math.max(0.8, Math.min(until, 0.6 + text.length * 0.075));
+/**
+ * How long a line is actually sung. It always ends a bit before the next line starts,
+ * so its last word is fully lit before the next line takes over.
+ */
+function singTime(text: string, gap: number) {
+  const room = Math.max(0.4, gap - 0.3);
+  return Math.min(room, Math.max(0.9, 0.45 + text.length * 0.07));
+}
 
 export function buildRows(lines: LyricLine[], duration: number): Row[] {
   const rows: Row[] = [];
@@ -31,44 +43,100 @@ export function buildRows(lines: LyricLine[], duration: number): Row[] {
 /** The row being sung at `pos` (-1 before anything). */
 export function rowAt(rows: Row[], pos: number) {
   let ans = -1;
-  for (let k = 0; k < rows.length && rows[k].t <= pos + 0.2; k++) ans = k;
+  for (let k = 0; k < rows.length && rows[k].t <= pos + SWITCH; k++) ans = k;
   return ans;
 }
 
-/** 0→1 through a row (how far the singing got). */
-export const rowProgress = (r: Row, pos: number) => Math.min(1, Math.max(0, (pos - r.t) / Math.max(0.1, r.end - r.t)));
+const clamp = (x: number) => Math.min(1, Math.max(0, x));
 
-/** Words lit up to `progress` (0→1, by letters), the rest dimmed. Used in the player's card too. */
-export function KaraokeText({ words, progress, glow, style, numberOfLines }: { words: string[]; progress: number; glow?: string; style?: object; numberOfLines?: number }) {
-  const total = words.reduce((a, w) => a + w.length + 1, 0) || 1;
-  let acc = 0;
-  return (
-    <Text style={style} numberOfLines={numberOfLines}>
-      {words.map((w, k) => {
-        const on = progress >= 1 || progress > acc / total;
-        acc += w.length + 1;
-        return (
-          <Text
-            key={k}
-            style={
-              on
-                ? { color: '#fff', textShadowColor: glow ?? 'transparent', textShadowRadius: glow ? 14 : 0, textShadowOffset: { width: 0, height: 0 } }
-                : { color: 'rgba(255,255,255,0.42)' }
-            }
-          >
-            {w}
-            {k < words.length - 1 ? ' ' : ''}
-          </Text>
-        );
-      })}
-    </Text>
-  );
+/**
+ * One 0→1 value per row that follows the music: set from the song position, then animated
+ * on the native thread until the row's end. Re-synced (without jumps) when `sync` changes.
+ */
+function useRowProgress(t: number, end: number, state: RowState, playing: boolean, sync: number) {
+  const [p] = useState(() => new Animated.Value(state === 'past' ? 1 : 0));
+  useEffect(() => {
+    let anim: Animated.CompositeAnimation | null = null;
+    if (state !== 'now') {
+      p.stopAnimation();
+      if (state === 'next') p.setValue(0);
+      else {
+        anim = Animated.timing(p, { toValue: 1, duration: 180, easing: Easing.out(Easing.quad), useNativeDriver: true });
+        anim.start();
+      }
+      return () => anim?.stop();
+    }
+    const len = Math.max(0.1, end - t);
+    const target = clamp((engine.position + LEAD - t) / len);
+    p.stopAnimation((v) => {
+      // Small drift: keep going from where it is (no visible jump). Big one (seek): jump.
+      const from = Math.abs(v - target) * len > 0.25 ? target : v;
+      p.setValue(from);
+      if (!playing || from >= 1) return;
+      const secs = ((1 - from) * len) / (engine.fx.speed || 1);
+      anim = Animated.timing(p, { toValue: 1, duration: secs * 1000, easing: Easing.linear, useNativeDriver: true });
+      anim.start();
+    });
+    return () => anim?.stop();
+  }, [p, t, end, state, playing, sync]);
+  return p;
 }
 
-/** "● ● ●" during instrumental parts: each dot fills as the pause goes on, the group breathes. */
-export const Dots = memo(function Dots({ state, progress, glow }: { state: 'past' | 'now' | 'next'; progress: number; glow: string }) {
+type LineProps = {
+  words: string[];
+  t: number;
+  end: number;
+  state: RowState;
+  playing: boolean;
+  sync: number;
+  glow: string;
+  style: TextStyle;
+};
+
+/** A line whose words fill up one after another, softly, with a glow. */
+export const KaraokeLine = memo(function KaraokeLine({ words, t, end, state, playing, sync, glow, style }: LineProps) {
+  const p = useRowProgress(t, end, state, playing, sync);
+  const total = words.reduce((a, w) => a + w.length + 1, 0) - 1 || 1;
+  const size = style.fontSize ?? 28;
+  let acc = 0;
+  return (
+    <View style={s.wrap}>
+      {words.map((w, k) => {
+        const a = acc / total;
+        const b = Math.min(1, Math.max(a + 0.001, (acc + w.length) / total));
+        acc += w.length + 1;
+        const fill = p.interpolate({ inputRange: [a, b], outputRange: [0, 1], extrapolate: 'clamp' });
+        return (
+          <Animated.View
+            key={k}
+            style={{
+              marginRight: k < words.length - 1 ? size * 0.27 : 0,
+              transform: [{ translateY: p.interpolate({ inputRange: [a, b], outputRange: [0, -size * 0.06], extrapolate: 'clamp' }) }],
+            }}
+          >
+            <Text style={[style, { color: 'rgba(255,255,255,0.36)' }]}>{w}</Text>
+            <Animated.Text
+              style={[
+                style,
+                s.lit,
+                { opacity: fill, textShadowColor: state === 'now' ? glow : 'transparent', textShadowRadius: size * 0.45 },
+              ]}
+            >
+              {w}
+            </Animated.Text>
+          </Animated.View>
+        );
+      })}
+    </View>
+  );
+});
+
+/** "● ● ●" during instrumental parts: the dots fill one by one, the group breathes. */
+export const Dots = memo(function Dots({ t, end, state, playing, sync, glow, size = 14 }: { t: number; end: number; state: RowState; playing: boolean; sync: number; glow: string; size?: number }) {
   const now = state === 'now';
+  const p = useRowProgress(t, end, state, playing, sync);
   const [breath] = useState(() => new Animated.Value(0));
+  const show = useSmoothValue(now ? 1 : 0);
   useEffect(() => {
     if (!now) return;
     const loop = Animated.loop(
@@ -80,18 +148,51 @@ export const Dots = memo(function Dots({ state, progress, glow }: { state: 'past
     loop.start();
     return () => loop.stop();
   }, [now, breath]);
-  if (!now) return <View style={{ height: 14 }} />; // a small space unless it's playing
   return (
-    <Animated.View style={[s.dots, { transform: [{ scale: breath.interpolate({ inputRange: [0, 1], outputRange: [1, 1.18] }) }] }]}>
-      {[0, 1, 2].map((d) => {
-        const fill = Math.min(1, Math.max(0, progress * 3 - d));
-        return <View key={d} style={[s.dot, { backgroundColor: fill > 0 ? glow : 'rgba(255,255,255,0.3)', opacity: 0.35 + fill * 0.65 }]} />;
-      })}
+    <Animated.View
+      style={[
+        s.dots,
+        {
+          gap: size * 0.7,
+          height: show.interpolate({ inputRange: [0, 1], outputRange: [size * 0.6, size * 2.8] }),
+          opacity: show.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }),
+          transform: [{ scale: breath.interpolate({ inputRange: [0, 1], outputRange: [1, 1.15] }) }],
+        },
+      ]}
+    >
+      {[0, 1, 2].map((d) => (
+        <View key={d} style={{ width: size, height: size }}>
+          <View style={[s.dot, { width: size, height: size, borderRadius: size / 2, backgroundColor: 'rgba(255,255,255,0.28)' }]} />
+          <Animated.View
+            style={[
+              s.dot,
+              {
+                width: size,
+                height: size,
+                borderRadius: size / 2,
+                backgroundColor: glow,
+                opacity: p.interpolate({ inputRange: [d / 3, (d + 1) / 3], outputRange: [0, 1], extrapolate: 'clamp' }),
+              },
+            ]}
+          />
+        </View>
+      ))}
     </Animated.View>
   );
 });
 
+/** JS-driven smooth value (for height, which the native driver can't animate). */
+function useSmoothValue(target: number) {
+  const [v] = useState(() => new Animated.Value(target));
+  useEffect(() => {
+    Animated.timing(v, { toValue: target, duration: 350, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+  }, [target, v]);
+  return v;
+}
+
 const s = StyleSheet.create({
-  dots: { flexDirection: 'row', gap: 10, marginVertical: 18, alignSelf: 'flex-start', transformOrigin: 'left center' },
-  dot: { width: 14, height: 14, borderRadius: 7 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap' },
+  lit: { position: 'absolute', left: 0, top: 0, color: '#fff', textShadowOffset: { width: 0, height: 0 } },
+  dots: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', transformOrigin: 'left center' },
+  dot: { position: 'absolute' },
 });

@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { engine } from '../audio/engine';
 import { fetchLyrics, Lyrics } from '../lib/lyrics';
-import { buildRows, KaraokeText, rowAt, rowProgress } from './Karaoke';
+import { buildRows, Dots, KaraokeLine, rowAt } from './Karaoke';
 import { Track } from '../lib/library';
 import { FadeIn, PressableScale } from './motion';
 import { C, mix, themed } from './theme';
@@ -48,9 +48,11 @@ export function LyricsCard({ track, color }: { track: Track; color: string }) {
       ) : rows.length ? (
         <FadeIn key={i} from={8}>
           {cur?.kind === 'line' ? (
-            <KaraokeText words={cur.words} progress={Math.round(rowProgress(cur, pos) * 40) / 40} glow={mix(color, '#ffffff', 0.55)} style={s.now} />
+            <KaraokeLine words={cur.words} t={cur.t} end={cur.end} state="now" playing={engine.playing} sync={Math.floor(pos * 2)} glow={mix(color, '#ffffff', 0.55)} style={s.now} />
+          ) : cur ? (
+            <Dots t={cur.t} end={cur.end} state="now" playing={engine.playing} sync={Math.floor(pos * 2)} glow={mix(color, '#ffffff', 0.55)} size={11} />
           ) : (
-            <Text style={s.now}>{'● ● ●'}</Text>
+            <Text style={s.now}>♪</Text>
           )}
           {upcoming.map((r, k) => (
             <Text key={k} style={[s.next, { opacity: 0.55 - k * 0.2 }]} numberOfLines={2}>

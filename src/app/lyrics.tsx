@@ -9,7 +9,7 @@ import { router } from 'expo-router';
 import { Overlays } from '../ui/Overlays';
 import { engine } from '../audio/engine';
 import { currentTrack, togglePlay, usePlayer } from '../audio/player';
-import { buildRows, Dots, KaraokeText, rowAt, rowProgress } from '../ui/Karaoke';
+import { buildRows, Dots, KaraokeLine, Row, RowState, rowAt } from '../ui/Karaoke';
 import { artUri } from '../lib/importer';
 import { IconButton } from '../ui/common';
 import { useCoverColor } from '../ui/coverColor';
@@ -24,7 +24,7 @@ import { useTicker } from '../ui/useTicker';
 export default function LyricsScreen() {
   usePlayer();
   const playing = engine.playing;
-  useTicker(playing, 90);
+  useTicker(playing, 250); // the words animate on their own; this only follows lines
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const fx = useGirly();
@@ -81,17 +81,18 @@ export default function LyricsScreen() {
         {rows.length ? (
           rows.map((r, k) => {
             const state = k === i ? 'now' : k < i ? 'past' : 'next';
-            const p = k === i ? rowProgress(r, pos) : state === 'past' ? 1 : 0;
+            const sync = k === i ? Math.floor(pos * 2) : 0; // re-align with the music twice a second
             return (
               <View key={k} onLayout={(e) => (ys.current[k] = e.nativeEvent.layout.y)}>
                 {r.kind === 'gap' ? (
-                  <Dots state={state} progress={Math.round(p * 30) / 30} glow={glow} />
+                  <Dots t={r.t} end={r.end} state={state} playing={playing} sync={sync} glow={glow} />
                 ) : (
                   <Line
-                    words={r.words}
+                    row={r}
                     state={state}
                     distance={Math.abs(k - i)}
-                    progress={Math.round(p * 40) / 40}
+                    playing={playing}
+                    sync={sync}
                     glow={glow}
                     font={font}
                     onPress={() => {
@@ -165,24 +166,27 @@ function Glow({ color, playing }: { color: string; playing: boolean }) {
   );
 }
 
-type LineProps = { words: string[]; state: 'past' | 'now' | 'next'; distance: number; progress: number; glow: string; font?: string; onPress: () => void };
+type LineProps = { row: Extract<Row, { kind: 'line' }>; state: RowState; distance: number; playing: boolean; sync: number; glow: string; font?: string; onPress: () => void };
 
-/** One line: grows when sung, words light up as they go, the rest fades with distance. */
-const Line = memo(function Line({ words, state, distance, progress, glow, font, onPress }: LineProps) {
+/** One line: grows softly when sung, its words fill one by one, the others fade with distance. */
+const Line = memo(function Line({ row, state, distance, playing, sync, glow, font, onPress }: LineProps) {
   const now = state === 'now';
-  const v = useSmooth(now ? 1 : 0, 420);
-  const fade = now ? 1 : Math.max(0.22, (state === 'past' ? 0.5 : 0.62) - distance * 0.07);
+  const grow = useSmooth(now ? 1 : 0, 500);
+  const fade = useSmooth(now ? 1 : Math.max(0.25, (state === 'past' ? 0.45 : 0.7) - distance * 0.09), 500);
   return (
     <PressableScale scaleTo={0.97} onPress={onPress}>
       <Animated.View
         style={{
           opacity: fade,
-          marginVertical: 9,
+          marginVertical: 10,
           transformOrigin: 'left center',
-          transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }],
+          transform: [
+            { scale: grow.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) },
+            { translateX: grow.interpolate({ inputRange: [0, 1], outputRange: [0, 4] }) },
+          ],
         }}
       >
-        <KaraokeText words={words} progress={now ? progress : state === 'past' ? 1 : 0} glow={now ? glow : undefined} style={[s.line, font ? { fontFamily: font } : null]} />
+        <KaraokeLine words={row.words} t={row.t} end={row.end} state={state} playing={playing} sync={sync} glow={glow} style={font ? { ...s.line, fontFamily: font } : s.line} />
       </Animated.View>
     </PressableScale>
   );
@@ -193,7 +197,7 @@ const s = themed(() => ({
   thumb: { width: 42, height: 42, borderRadius: 8 },
   song: { color: '#fff', fontWeight: '800', fontSize: 16 },
   artist: { color: 'rgba(255,255,255,0.7)', fontSize: 13, marginTop: 1 },
-  line: { fontSize: 30, fontWeight: '800', lineHeight: 39, letterSpacing: -0.3 },
+  line: { fontSize: 31, fontWeight: '800', lineHeight: 40, letterSpacing: -0.4 },
   plain: { color: '#fff', fontSize: 22, fontWeight: '700', lineHeight: 32 },
   credit: { color: 'rgba(255,255,255,0.45)', fontSize: 12, marginTop: 34 },
   back: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20 },
