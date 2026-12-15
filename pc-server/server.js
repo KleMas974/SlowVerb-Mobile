@@ -780,7 +780,7 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   try {
     if (u.pathname === '/api/ping') {
-      return send(res, 200, { app: 'slowverb-pc', version: VERSION, name: os.hostname(), songs: Object.keys(index.songs).length });
+      return send(res, 200, { app: 'slowverb-pc', version: VERSION, name: os.hostname(), songs: Object.keys(index.songs).length, features: ['live', 'radio'] });
     }
     if (u.pathname === '/api/resolve' && req.method === 'POST') {
       const { url } = await readBody(req);

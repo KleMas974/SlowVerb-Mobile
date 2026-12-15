@@ -5,7 +5,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { Track } from './library';
 
 export type LyricLine = { t: number; text: string };
-export type Lyrics = { synced: LyricLine[] | null; plain: string | null } | null;
+export type Lyrics = { synced: LyricLine[] | null; plain: string | null; duration?: number } | null;
 
 const API = 'https://lrclib.net/api';
 const memory = new Map<string, Lyrics>();
@@ -65,11 +65,24 @@ async function get(url: string): Promise<Hit | Hit[] | null> {
 }
 
 const toLyrics = (h: Hit): Lyrics =>
-  h.instrumental ? { synced: null, plain: '♪ Instrumental' } : { synced: h.syncedLyrics ? parseLRC(h.syncedLyrics) : null, plain: h.plainLyrics || null };
+  h.instrumental
+    ? { synced: null, plain: '♪ Instrumental' }
+    : { synced: h.syncedLyrics ? parseLRC(h.syncedLyrics) : null, plain: h.plainLyrics || null, duration: h.duration || undefined };
+
+/**
+ * Synced lyrics are timed on one version of the song. If the one playing is longer or shorter
+ * (a music video with an intro, a live…), following them would be wrong: show them still instead.
+ */
+export function syncedFor(l: Lyrics, playingDuration: number): LyricLine[] | null {
+  if (!l?.synced?.length) return null;
+  if (!l.duration || !(playingDuration > 0)) return l.synced;
+  return Math.abs(l.duration - playingDuration) <= 4 ? l.synced : null;
+}
 
 export async function fetchLyrics(t: Track): Promise<Lyrics> {
   const cached = readCache(t.id);
-  if (cached !== undefined) return cached;
+  // Saved before 0.7.1 without the version's duration: look again once (to spot clips with an intro).
+  if (cached !== undefined && !(cached?.synced && cached.duration === undefined)) return cached;
   const title = cleanTitle(t.title);
   const artist = firstArtist(t.artist);
   let found: Lyrics = null;

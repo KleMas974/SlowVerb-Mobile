@@ -11,6 +11,7 @@ import { engine } from '../audio/engine';
 import { currentTrack, togglePlay, usePlayer } from '../audio/player';
 import { buildRows, Dots, KaraokeLine, Row, RowState, rowAt } from '../ui/Karaoke';
 import { artUri } from '../lib/importer';
+import { syncedFor } from '../lib/lyrics';
 import { IconButton } from '../ui/common';
 import { useCoverColor } from '../ui/coverColor';
 import { useLyrics } from '../ui/Lyrics';
@@ -34,7 +35,10 @@ export default function LyricsScreen() {
   const scroll = useRef<ScrollViewInstance>(null);
   const ys = useRef<number[]>([]);
   const [manual, setManual] = useState(0); // she scrolled by hand: stop following for a moment
-  const rows = useMemo(() => (lyrics?.synced?.length ? buildRows(lyrics.synced, t?.duration ?? 0) : []), [lyrics, t?.duration]);
+  const realDur = Math.round(engine.duration || t?.duration || 0);
+  const synced = useMemo(() => syncedFor(lyrics, realDur), [lyrics, realDur]);
+  const offSync = !!lyrics?.synced?.length && !synced; // timed on another version (clip with an intro…)
+  const rows = useMemo(() => (synced ? buildRows(synced, t?.duration ?? 0) : []), [synced, t?.duration]);
   const pos = engine.position;
   const i = rowAt(rows, pos);
   const following = Date.now() >= manual;
@@ -105,7 +109,12 @@ export default function LyricsScreen() {
             );
           })
         ) : (
-          <Text style={[s.plain, font ? { fontFamily: font } : null]}>{loading ? '' : lyrics?.plain ?? 'Paroles introuvables pour ce son.'}</Text>
+          <View>
+            {offSync && <Text style={s.note}>Paroles non synchronisées : cette version (clip, live…) n’a pas la même durée que l’originale.</Text>}
+            <Text style={[s.plain, font ? { fontFamily: font } : null]}>
+              {loading ? '' : lyrics?.plain ?? (lyrics?.synced?.map((x) => x.text).join('\n') || 'Paroles introuvables pour ce son.')}
+            </Text>
+          </View>
         )}
         <Text style={s.credit}>Paroles : LRCLIB</Text>
       </ScrollView>
@@ -198,6 +207,7 @@ const s = themed(() => ({
   song: { color: '#fff', fontWeight: '800', fontSize: 16 },
   artist: { color: 'rgba(255,255,255,0.7)', fontSize: 13, marginTop: 1 },
   line: { fontSize: 31, fontWeight: '800', lineHeight: 40, letterSpacing: -0.4 },
+  note: { color: 'rgba(255,255,255,0.6)', fontSize: 13, marginBottom: 14, lineHeight: 18 },
   plain: { color: '#fff', fontSize: 22, fontWeight: '700', lineHeight: 32 },
   credit: { color: 'rgba(255,255,255,0.45)', fontSize: 12, marginTop: 34 },
   back: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20 },

@@ -23,6 +23,13 @@ const open = (id: string) => router.push(`/collection/${encodeURIComponent(id)}`
 type Item = { type: 'header'; label: string } | { type: 'track'; id: string } | { type: 'col'; id: string } | { type: 'yt'; r: YtResult } | { type: 'link' } | { type: 'artist'; a: YtArtist };
 
 const libId = (r: YtResult) => `pc:${r.id}`;
+const simple = (x: string) => norm(x).replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+/** The YouTube Music song that is this video (same title, same main artist). */
+function audioVersion(v: YtResult, songs: YtResult[]) {
+  const title = simple(v.title);
+  const artist = simple(v.artist).split(' ')[0];
+  return songs.find((s) => simple(s.title) === title && (!artist || simple(s.artist).includes(artist)));
+}
 const toSeconds = (d: string) => (d || '').split(':').reduce((a, x) => a * 60 + (Number(x) || 0), 0);
 
 export default function Search() {
@@ -92,7 +99,10 @@ export default function Search() {
 
   // Tap: play it right away. The PC fetches the song (first time only) and the phone streams it:
   // nothing is downloaded on the iPhone and it isn't added to the library (⋯ → Ajouter… for that).
-  const pick = (r: YtResult) => {
+  const pick = (picked: YtResult) => {
+    // A music video often has an intro / outro: play the song's audio version when YouTube Music has it
+    // (clean sound, and the synced lyrics match it).
+    const r = picked.kind === 'video' ? audioVersion(picked, songs) ?? picked : picked;
     if (getLibrary().tracks[libId(r)]) return playList([libId(r)], 0);
     const link = linkFor(r);
     const id = `lz:${link}`;

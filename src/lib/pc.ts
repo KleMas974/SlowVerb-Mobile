@@ -10,8 +10,8 @@ import { cleanVideo } from './ytsearch';
 
 export const PC_PORT = 47800;
 
-type Ping = { app: string; version: number; name: string; songs: number };
-export type PCInfo = { address: string; name: string };
+type Ping = { app: string; version: number; name: string; songs: number; features?: string[] };
+export type PCInfo = { address: string; name: string; live?: boolean }; // live: the PC can relay a song while fetching it (0.7+)
 
 type JobItem = {
   n: number; status: 'pending' | 'downloading' | 'done' | 'error'; title: string; artist: string; error: string | null;
@@ -37,7 +37,7 @@ export async function pingPC(address: string, ms = 1500): Promise<PCInfo | null>
     const r = await fetchTimeout(`http://${address}/api/ping`, ms);
     if (!r.ok) return null;
     const j = (await r.json()) as Ping;
-    return j.app === 'slowverb-pc' ? { address, name: j.name } : null;
+    return j.app === 'slowverb-pc' ? { address, name: j.name, live: !!j.features?.includes('live') } : null;
   } catch {
     return null;
   }
@@ -156,7 +156,8 @@ export async function importInstant(pc: PCInfo, link: string, onProgress?: Progr
 export async function liveUri(t: Track): Promise<string | null> {
   if (t.source !== 'lazy' || !t.lazy) return null;
   const pc = await findPC({ scan: false });
-  if (!pc) return null;
+  // An older SlowVerb PC doesn't know /api/live: asking anyway made the iPhone wait ~20 s.
+  if (!pc?.live) return null;
   const bytes = new TextEncoder().encode(JSON.stringify(t.lazy));
   let bin = '';
   bytes.forEach((b) => (bin += String.fromCharCode(b)));

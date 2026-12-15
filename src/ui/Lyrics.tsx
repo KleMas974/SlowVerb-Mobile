@@ -4,7 +4,7 @@ import { ActivityIndicator, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { engine } from '../audio/engine';
-import { fetchLyrics, Lyrics } from '../lib/lyrics';
+import { fetchLyrics, Lyrics, syncedFor } from '../lib/lyrics';
 import { buildRows, Dots, KaraokeLine, rowAt } from './Karaoke';
 import { Track } from '../lib/library';
 import { FadeIn, PressableScale } from './motion';
@@ -30,7 +30,9 @@ export function useLyrics(t?: Track | null) {
 export function LyricsCard({ track, color }: { track: Track; color: string }) {
   const { lyrics, loading, error } = useLyrics(track);
   const bg = mix(color, '#000000', 0.35);
-  const rows = useMemo(() => (lyrics?.synced?.length ? buildRows(lyrics.synced, track.duration) : []), [lyrics, track.duration]);
+  const realDur = Math.round(engine.duration || track.duration || 0);
+  const synced = useMemo(() => syncedFor(lyrics, realDur), [lyrics, realDur]);
+  const rows = useMemo(() => (synced ? buildRows(synced, track.duration) : []), [synced, track.duration]);
   const pos = engine.position;
   const i = rowAt(rows, pos);
   const cur = rows[i];
@@ -62,7 +64,7 @@ export function LyricsCard({ track, color }: { track: Track; color: string }) {
         </FadeIn>
       ) : (
         <Text style={s.next} numberOfLines={6}>
-          {lyrics.plain}
+          {lyrics.plain ?? lyrics.synced?.map((x) => x.text).join("\n")}
         </Text>
       )}
     </PressableScale>

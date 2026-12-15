@@ -213,7 +213,7 @@ class SlowVerbEngine {
     try {
       await new Promise<void>((resolve, reject) => {
         this.streamWait = { token, resolve, reject };
-        setTimeout(() => reject(new Error('le son met trop de temps à arriver')), 20000);
+        setTimeout(() => reject(new Error('le son met trop de temps à arriver')), track.uri.includes('/api/live/') ? 12000 : 20000);
       });
       return token === this.loadToken;
     } catch (e) {
