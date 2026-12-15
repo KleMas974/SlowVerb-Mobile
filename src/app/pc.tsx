@@ -1,5 +1,6 @@
 // "Mon PC": connection to SlowVerb PC (the home computer that downloads links).
 import { useEffect, useState } from 'react';
+import { Overlays } from '../ui/Overlays';
 import { ActivityIndicator, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -253,6 +254,7 @@ export default function PCScreen() {
           )}
         </View>
       </ScrollView>
+      <Overlays />
     </View>
   );
 }

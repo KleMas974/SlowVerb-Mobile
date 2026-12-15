@@ -1,5 +1,6 @@
 // Full-screen player with the SlowVerb panel.
 import { useMemo, useRef, useState } from 'react';
+import { Overlays } from '../ui/Overlays';
 import { Animated, LayoutAnimation, PanResponder, ScrollView, Switch, Text, useWindowDimensions, View } from 'react-native';
 import { FadeIn, Pop, PressableScale, useSmooth } from '../ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -294,6 +295,7 @@ export default function Player() {
       </ScrollView>
       <AmbientLayer fx={fx} />
     </LinearGradient>
+      <Overlays />
     </Animated.View>
   );
 }

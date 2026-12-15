@@ -1,5 +1,6 @@
 // Full-screen lyrics: follow the song, tap a line to jump there.
 import { useEffect, useRef } from 'react';
+import { Overlays } from '../ui/Overlays';
 import { ScrollView, ScrollViewInstance, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -62,6 +63,7 @@ export default function LyricsScreen() {
           : <Text style={s.line}>{lyrics?.plain ?? ''}</Text>}
         <Text style={s.credit}>Paroles : LRCLIB</Text>
       </ScrollView>
+      <Overlays />
     </View>
   );
 }

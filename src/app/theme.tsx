@@ -1,5 +1,6 @@
 // "Personnaliser": her photo + name, the app's main color, the background (color or photo).
 import { useState } from 'react';
+import { Overlays } from '../ui/Overlays';
 import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -223,6 +224,7 @@ export default function ThemeScreen() {
           <Text style={[s.ctaText, { color: onColor(t.accent) }]}>Appliquer</Text>
         </Pressable>
       </ScrollView>
+      <Overlays />
     </View>
   );
 }

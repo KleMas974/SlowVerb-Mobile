@@ -2,10 +2,8 @@ import { useEffect, useState } from 'react';
 import { AppState, View } from 'react-native';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Sheets } from '../ui/Sheets';
 import { StreamHost } from '../audio/StreamHost';
-import { HeartsLayer } from '../ui/Girly';
-import { ImportToast } from '../ui/common';
+import { Overlays } from '../ui/Overlays';
 import { AppBackground, SceneBackground } from '../ui/Background';
 import { applyTheme, C, themeVersion } from '../ui/theme';
 import { getLibrary, useLibrary } from '../lib/library';
@@ -99,10 +97,8 @@ export default function RootLayout() {
           />
         </Stack>
       </ThemeProvider>
-      <Sheets />
-      <ImportToast />
       <StreamHost />
-      <HeartsLayer />
+      <Overlays />
     </View>
   );
 }

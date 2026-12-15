@@ -222,7 +222,24 @@ class SlowVerbEngine {
 
   // ----- called by <StreamHost> -----
   streamReady(id: number, handle: AudioTagHandle) {
-    if (id !== this.loadToken || !this.ctx) return;
+    if (id !== this.loadToken || !this.ctx) {
+      // a song we already left: make sure it stays silent
+      try {
+        handle.pause();
+      } catch {}
+      return;
+    }
+    // Never two copies at once: silence whatever was playing before this one.
+    if (this.streamHandle && this.streamHandle !== handle) {
+      try {
+        this.streamHandle.pause();
+      } catch {}
+    }
+    if (this.streamGate) {
+      this.streamGate.gain.value = 0;
+      this.streamGate.disconnect();
+      this.streamGate = null;
+    }
     this.streamHandle = handle;
     // Send the stream through the SlowVerb chain (reverb, bass…). If that fails it still plays, dry.
     this.streamRouted = false;
