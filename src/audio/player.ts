@@ -83,7 +83,15 @@ async function loadIndex(i: number, autoplay = true) {
     const ready = t.source === 'lazy' ? await ensureFetched(t) : t;
     if (s.queue[s.index] !== id) return; // she skipped to another song meanwhile
     prefetchNext(i);
-    const ok = await engine.load({ uri: trackUri(ready), title: ready.title, artist: ready.artist, album: ready.album, artwork: artUri(ready) });
+    const info = { uri: trackUri(ready), title: ready.title, artist: ready.artist, album: ready.album, artwork: artUri(ready) };
+    let ok = false;
+    if (canStream(info.uri)) {
+      // Plays while it arrives. If streaming fails, fall back to loading the whole file.
+      ok = await engine.loadStream(info, ready.duration).catch((e) => {
+        console.warn('stream → whole file', e);
+        return null;
+      }) ?? (s.queue[s.index] === id && (await engine.load(info)));
+    } else ok = await engine.load(info);
     if (ok && autoplay) await engine.play();
   } catch (e) {
     if (s.queue[s.index] === id) engine.clearLoading();
@@ -91,6 +99,11 @@ async function loadIndex(i: number, autoplay = true) {
     update({ error: `Lecture impossible : ${t.title}${why ? ` (${why})` : ""}` });
     console.warn('load', e);
   }
+}
+
+/** Songs on the PC (or the web) start right away; the Tonalité effect needs the whole file. */
+function canStream(uri: string) {
+  return /^https?:/.test(uri) && getLibrary().instantPlay !== false && engine.fx.pitch === 0;
 }
 
 /** Have the PC fetch the next listed song while this one plays, so it starts right away. */

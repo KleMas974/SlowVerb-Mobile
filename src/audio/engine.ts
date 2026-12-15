@@ -10,10 +10,12 @@ import {
   ConvolverNode,
   DelayNode,
   GainNode,
+  MediaElementAudioSourceNode,
   PlaybackNotificationManager,
   WaveShaperNode,
 } from 'react-native-audio-api';
 import { Platform } from 'react-native';
+import type { AudioTagHandle } from 'react-native-audio-api';
 import { DEFAULT_FX, FxParams } from './presets';
 
 export type Track = { uri: string; title: string; artist?: string; album?: string; artwork?: string };
@@ -44,6 +46,20 @@ class SlowVerbEngine {
   private irCache = new Map<string, AudioBuffer>();
   private roomLoaded = -1;
 
+  // ---------- Instant streaming (songs on the PC) ----------
+  // The song plays while it arrives (<StreamHost> renders the native streamer). Speed, reverb, bass
+  // and softness work live; the Tonalité slider needs the whole file, so moving it switches to it.
+  stream: { uri: string; id: number } | null = null;
+  streaming = false;
+  upgrading = false; // fetching the whole file for the Tonalité effect
+  private streamHandle: AudioTagHandle | null = null;
+  private streamGate: GainNode | null = null;
+  private streamRouted = false;
+  private streamDur = 0;
+  private streamPos = 0;
+  private streamPosAt = 0;
+  private streamWait: { token: number; resolve: () => void; reject: (e: Error) => void } | null = null;
+
   fx: FxParams = { ...DEFAULT_FX };
   track: Track | null = null;
   playing = false;
@@ -68,10 +84,19 @@ class SlowVerbEngine {
   }
 
   get duration() {
+    if (this.streaming) return this.streamDur;
     return this.buffer?.duration ?? 0;
   }
 
+  get context() {
+    return this.ctx;
+  }
+
   get position() {
+    if (this.streaming) {
+      const p = this.playing ? this.streamPos + (Date.now() / 1000 - this.streamPosAt) * this.fx.speed : this.streamPos;
+      return Math.min(p, this.streamDur || p);
+    }
     if (!this.ctx || !this.playing) return this.offset;
     const p = this.offset + (this.ctx.currentTime - this.startedAt) * this.fx.speed;
     return Math.min(p, this.duration);
@@ -122,6 +147,7 @@ class SlowVerbEngine {
   showLoading(track: Track) {
     ++this.loadToken; // an older load() finishing now must not take over
     this.stopSource();
+    this.dropStream();
     this.playing = false;
     this.buffer = null;
     this.track = track;
@@ -140,6 +166,7 @@ class SlowVerbEngine {
     const c = this.ensureContext();
     const token = ++this.loadToken;
     this.stopSource();
+    this.dropStream();
     this.playing = false;
     this.offset = 0;
     this.track = track;
@@ -159,7 +186,149 @@ class SlowVerbEngine {
     }
   }
 
+  /** Start streaming a remote song. Resolves true when it can play, false if replaced, throws if it fails. */
+  async loadStream(track: Track, durationHint = 0): Promise<boolean> {
+    this.ensureContext();
+    const token = ++this.loadToken;
+    this.stopSource();
+    this.dropStream();
+    this.playing = false;
+    this.offset = 0;
+    this.track = track;
+    this.buffer = null;
+    this.loading = true;
+    this.streaming = true;
+    this.streamDur = durationHint;
+    this.streamPos = 0;
+    this.stream = { uri: track.uri, id: token };
+    this.emit();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        this.streamWait = { token, resolve, reject };
+        setTimeout(() => reject(new Error('le son met trop de temps à arriver')), 20000);
+      });
+      return token === this.loadToken;
+    } catch (e) {
+      if (token === this.loadToken) this.dropStream();
+      throw e;
+    } finally {
+      if (this.streamWait?.token === token) this.streamWait = null;
+      if (token === this.loadToken) {
+        this.loading = false;
+        this.emit();
+      }
+    }
+  }
+
+  // ----- called by <StreamHost> -----
+  streamReady(id: number, handle: AudioTagHandle) {
+    if (id !== this.loadToken || !this.ctx) return;
+    this.streamHandle = handle;
+    // Send the stream through the SlowVerb chain (reverb, bass…). If that fails it still plays, dry.
+    this.streamRouted = false;
+    if (Platform.OS !== 'web') {
+      try {
+        const node = new MediaElementAudioSourceNode(this.ctx, { mediaElement: handle });
+        const gate = this.ctx.createGain();
+        node.connect(gate);
+        gate.connect(this.n.bass);
+        this.streamGate = gate;
+        this.streamRouted = true;
+      } catch (e) {
+        console.warn('stream routing', e);
+      }
+    }
+    this.streamWait?.token === id && this.streamWait.resolve();
+    if (this.needsWholeFile()) this.upgrade();
+  }
+  streamFailed(id: number, err: Error) {
+    if (id !== this.loadToken) return;
+    if (this.streamWait?.token === id) return this.streamWait.reject(err);
+    console.warn('stream', err);
+    // Lost mid-song (network): try the whole file instead, from the same spot.
+    this.upgrade();
+  }
+  streamTime(id: number, seconds: number) {
+    if (id !== this.loadToken) return;
+    this.streamPos = seconds;
+    this.streamPosAt = Date.now() / 1000;
+  }
+  streamDuration(id: number, seconds: number) {
+    if (id !== this.loadToken || !(seconds > 0) || seconds === this.streamDur) return;
+    this.streamDur = seconds;
+    this.emit();
+  }
+  streamEnded(id: number) {
+    if (id !== this.loadToken || !this.streaming) return;
+    this.playing = false;
+    this.streamPos = this.streamDur;
+    this.updateNotification();
+    this.emit();
+    this.onEnded?.();
+  }
+
+  private dropStream() {
+    this.streamWait = null;
+    try {
+      this.streamHandle?.pause();
+    } catch {}
+    if (this.streamGate) {
+      this.streamGate.gain.value = 0;
+      this.streamGate.disconnect();
+    }
+    this.streamGate = null;
+    this.streamHandle = null;
+    this.streamRouted = false;
+    this.upgrading = false;
+    if (this.stream || this.streaming) {
+      this.stream = null;
+      this.streaming = false;
+    }
+  }
+
+  /** The current effects can't be done on the stream: Tonalité, or the stream couldn't be routed. */
+  private needsWholeFile() {
+    const f = this.fx;
+    return f.pitch !== 0 || (!this.streamRouted && (f.mix > 0 || f.bass > 0 || f.tone > 0));
+  }
+
+  /** Swap the stream for the whole decoded file, at the same spot, without stopping the music. */
+  private async upgrade() {
+    if (!this.streaming || this.upgrading || !this.track || !this.ctx) return;
+    const token = this.loadToken;
+    this.upgrading = true;
+    this.emit();
+    try {
+      const buf = await this.ctx.decodeAudioData(this.track.uri);
+      if (token !== this.loadToken || !this.streaming) return;
+      const pos = this.position;
+      const wasPlaying = this.playing;
+      this.dropStream();
+      this.buffer = buf;
+      this.offset = pos;
+      if (wasPlaying) this.startSource(pos);
+    } catch (e) {
+      console.warn('upgrade', e);
+    } finally {
+      if (token === this.loadToken) {
+        this.upgrading = false;
+        this.emit();
+      }
+    }
+  }
+
   async play() {
+    if (this.streaming) {
+      if (!this.streamHandle || this.playing) return;
+      await this.resumeContext();
+      if (this.streamDur && this.streamPos >= this.streamDur - 0.3) this.seek(0);
+      this.streamHandle.play();
+      this.streamPosAt = Date.now() / 1000;
+      this.playing = true;
+      this.updateNotification();
+      this.emit();
+      return;
+    }
     if (!this.buffer || !this.ctx) return;
     if (this.playing) return;
     await this.resumeContext();
@@ -184,6 +353,14 @@ class SlowVerbEngine {
 
   pause() {
     if (!this.playing) return;
+    if (this.streaming) {
+      this.streamPos = this.position;
+      this.streamHandle?.pause();
+      this.playing = false;
+      this.updateNotification();
+      this.emit();
+      return;
+    }
     this.offset = this.position;
     this.stopSource();
     this.playing = false;
@@ -196,6 +373,15 @@ class SlowVerbEngine {
   }
 
   seek(seconds: number) {
+    if (this.streaming) {
+      const t = Math.max(0, this.duration ? Math.min(seconds, this.duration) : seconds);
+      this.streamHandle?.seekToTime(t);
+      this.streamPos = t;
+      this.streamPosAt = Date.now() / 1000;
+      this.updateNotification();
+      this.emit();
+      return;
+    }
     const t = Math.max(0, Math.min(seconds, this.duration));
     if (this.playing) {
       this.stopSource();
@@ -211,6 +397,15 @@ class SlowVerbEngine {
     const prev = this.fx;
     const pos = this.position; // read before speed changes
     this.fx = { ...prev, ...patch };
+    if (this.streaming) {
+      // <StreamHost> applies speed / keep-voice; the chain does the rest.
+      this.streamPos = pos;
+      this.streamPosAt = Date.now() / 1000;
+      this.applyFx(false);
+      if (this.needsWholeFile()) this.upgrade();
+      this.emit();
+      return;
+    }
     if (this.playing && this.ctx) {
       // Re-anchor the clock so the position stays right after a speed change.
       this.offset = pos;

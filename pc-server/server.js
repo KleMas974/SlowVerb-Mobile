@@ -704,10 +704,23 @@ const server = http.createServer(async (req, res) => {
       const p = path.join(MUSIC, name);
       if (!fs.existsSync(p)) return send(res, 404, { error: 'fichier absent' });
       const size = fs.statSync(p).size;
-      res.writeHead(200, {
-        'Content-Type': name.endsWith('.mp3') ? 'audio/mpeg' : name.endsWith('.m4a') ? 'audio/mp4' : 'image/jpeg',
-        'Content-Length': size, 'Access-Control-Allow-Origin': '*',
-      });
+      const type = name.endsWith('.mp3') ? 'audio/mpeg' : name.endsWith('.m4a') ? 'audio/mp4' : 'image/jpeg';
+      const head = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' };
+      // Byte ranges: the phone streams the song (plays while it arrives, jumps anywhere).
+      const rm = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+      if (rm && (rm[1] || rm[2])) {
+        let start = rm[1] ? +rm[1] : Math.max(0, size - +rm[2]);
+        let end = rm[1] && rm[2] ? Math.min(+rm[2], size - 1) : size - 1;
+        if (start >= size || start > end) {
+          res.writeHead(416, { 'Content-Range': `bytes */${size}`, 'Access-Control-Allow-Origin': '*' });
+          return res.end();
+        }
+        res.writeHead(206, { ...head, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+        if (req.method === 'HEAD') return res.end();
+        return fs.createReadStream(p, { start, end }).pipe(res);
+      }
+      res.writeHead(200, { ...head, 'Content-Length': size });
+      if (req.method === 'HEAD') return res.end();
       return fs.createReadStream(p).pipe(res);
     }
     send(res, 404, { error: 'not found' });

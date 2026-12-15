@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, ScrollView, Switch, Text, TextInput, View
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { removePendingLink, setKeepOnPhone, setPC, useLibrary } from '../lib/library';
+import { removePendingLink, setInstantPlay, setKeepOnPhone, setPC, useLibrary } from '../lib/library';
 import { connectPC, findPC, PCInfo } from '../lib/pc';
 import { backupNow, BackupInfo, listBackups, restoreBackup } from '../lib/sync';
 import { openConfirm } from '../ui/Sheets';
@@ -152,6 +152,25 @@ export default function PCScreen() {
             />
           </View>
           <Text style={s.sub}>Tu peux aussi choisir son par son (menu « ⋯ ») ou toute une playlist (bouton ⬇).</Text>
+        </View>
+
+        <View style={s.card}>
+          <View style={s.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.title}>Lecture instantanée</Text>
+              <Text style={s.sub}>
+                {lib.instantPlay !== false
+                  ? 'Activée : le son démarre pendant qu’il arrive du PC. Vitesse, reverb, basses et douceur marchent direct ; la Tonalité charge le son entier (quelques secondes, sans couper la musique).'
+                  : 'Désactivée : le son entier est chargé avant de démarrer (plus lent). À utiliser seulement si la lecture instantanée bug.'}
+              </Text>
+            </View>
+            <Switch
+              value={lib.instantPlay !== false}
+              onValueChange={setInstantPlay}
+              trackColor={{ true: C.accent, false: C.cardHi }}
+              thumbColor="#fff"
+            />
+          </View>
         </View>
 
         <View style={s.card}>

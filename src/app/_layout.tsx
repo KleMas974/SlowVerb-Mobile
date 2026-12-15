@@ -3,6 +3,7 @@ import { AppState, View } from 'react-native';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Sheets } from '../ui/Sheets';
+import { StreamHost } from '../audio/StreamHost';
 import { ImportToast } from '../ui/common';
 import { AppBackground, SceneBackground } from '../ui/Background';
 import { applyTheme, C, themeVersion } from '../ui/theme';
@@ -92,6 +93,7 @@ export default function RootLayout() {
       </ThemeProvider>
       <Sheets />
       <ImportToast />
+      <StreamHost />
     </View>
   );
 }
