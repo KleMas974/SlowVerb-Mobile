@@ -384,6 +384,23 @@ function fetchOne(entry) {
   if (!fetching.has(k)) fetching.set(k, downloadSong(entry).finally(() => fetching.delete(k)));
   return fetching.get(k);
 }
+// After an instant import, the PC quietly fetches the whole playlist (2 at a time),
+// so every song is ready before it's tapped. A song tapped meanwhile jumps ahead (fetchOne is shared).
+const background = [];
+let bgRunning = 0;
+function fetchInBackground(entries) {
+  background.push(...entries);
+  while (bgRunning < 2 && background.length) {
+    bgRunning++;
+    (async () => {
+      while (background.length) {
+        const e = background.shift();
+        try { await fetchOne(e); } catch (err) { console.log(`  ✗ ${e.meta?.title || e.url}: ${err.message}`); }
+      }
+      bgRunning--;
+    })();
+  }
+}
 const songForPhone = (song) => ({
   key: song.file.replace(/\.(mp3|m4a)$/, ''), audio: `/files/${encodeURIComponent(song.file)}`,
   art: song.art ? `/files/${encodeURIComponent(song.art)}` : null,
@@ -480,7 +497,10 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/api/resolve' && req.method === 'POST') {
       const { url } = await readBody(req);
       if (typeof url !== 'string' || !/^https?:\/\/[^\s]+$/i.test(url.trim())) return send(res, 400, { error: 'Lien invalide' });
-      try { return send(res, 200, await resolveForPhone(url.trim())); } catch (e) { return send(res, 502, { error: e.message }); }
+      let r;
+      try { r = await resolveForPhone(url.trim()); } catch (e) { return send(res, 502, { error: e.message }); }
+      if (r.kind !== 'track') fetchInBackground(r.entries.map((x) => x.entry));
+      return send(res, 200, r);
     }
     if (u.pathname === '/api/fetch' && req.method === 'POST') {
       const { entry } = await readBody(req);
