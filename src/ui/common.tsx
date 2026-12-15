@@ -82,7 +82,8 @@ const s = themed(() => ({
   chipText: { color: C.text, fontSize: 13, fontWeight: '600' },
   cta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: C.accent, borderRadius: 24, paddingVertical: 13, paddingHorizontal: 22, alignSelf: 'center' },
   ctaText: { color: C.onAccent, fontWeight: '800', fontSize: 15 },
-  toast: { position: 'absolute', top: 60, alignSelf: 'center', maxWidth: '90%', backgroundColor: C.cardHi, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: C.line },
+  // Solid (not see-through) so the text under it never shows through and looks mixed up.
+  toast: { position: 'absolute', top: 60, alignSelf: 'center', maxWidth: '90%', backgroundColor: C.sheet, shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 10, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: C.line },
   toastText: { color: C.text, fontWeight: '600', textAlign: 'center' },
   empty: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 24, gap: 10 },
   emptyTitle: { color: C.text, fontSize: 19, fontWeight: '800', textAlign: 'center' },

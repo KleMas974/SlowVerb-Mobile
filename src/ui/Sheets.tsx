@@ -208,7 +208,6 @@ function Prompt({ title, initial, placeholder, confirm, onSubmit }: { title: str
       <TextInput
         value={v}
         onChangeText={setV}
-        autoFocus
         placeholder={placeholder ?? 'Ma playlist'}
         autoCapitalize={placeholder ? 'none' : 'sentences'}
         placeholderTextColor={C.mute}
