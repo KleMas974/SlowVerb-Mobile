@@ -8,7 +8,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import Slider from '@react-native-community/slider';
 import { router } from 'expo-router';
 import { engine } from '../audio/engine';
-import { FxParams, PRESETS } from '../audio/presets';
+import { DEFAULT_FX, FxParams, PRESETS } from '../audio/presets';
 import { currentTrack, cycleRepeat, next, previous, toggleShuffle, togglePlay, usePlayer } from '../audio/player';
 import { resolveCollection, toggleLike, useLibrary } from '../lib/library';
 import { coverSeed, TrackCover } from '../ui/Cover';
@@ -153,18 +153,21 @@ export default function Player() {
               <View key={sl.key} style={{ marginTop: 10 }}>
                 <View style={s.sliderHead}>
                   <Text style={s.sliderLabel}>{sl.label}</Text>
-                  <Text style={s.sliderValue}>{sl.show(engine.fx[sl.key] as number)}</Text>
+                  {/* Tap the value to put this setting back to normal. */}
+                  <PressableScale hitSlop={10} scaleTo={0.85} onPress={() => engine.setFx({ [sl.key]: DEFAULT_FX[sl.key] })}>
+                    <Text style={s.sliderValue}>{sl.show(engine.fx[sl.key] as number)}</Text>
+                  </PressableScale>
                 </View>
                 <Slider
                   style={{ marginHorizontal: -8 }}
-                  minimumValue={sl.min}
-                  maximumValue={sl.max}
+                  minimumValue={0}
+                  maximumValue={sl.max - sl.min}
                   step={sl.step}
-                  value={engine.fx[sl.key] as number}
+                  value={(engine.fx[sl.key] as number) - sl.min}
                   minimumTrackTintColor={C.accent}
                   maximumTrackTintColor={C.line}
                   thumbTintColor={C.text}
-                  onValueChange={(v) => engine.setFx({ [sl.key]: v })}
+                  onValueChange={(v) => engine.setFx({ [sl.key]: Math.round((v + sl.min) / sl.step) * sl.step })}
                 />
               </View>
             ))}
