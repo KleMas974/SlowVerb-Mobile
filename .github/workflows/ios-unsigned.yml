@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'macOS runner (macos-15-intel when Apple Silicon Macs are busy)'
+        description: 'macOS runner (Apple Silicon: has Xcode 26.6, needed by Expo SDK 58; Intel images stop at 26.3 and fail)'
         default: macos-latest
         type: choice
-        options: [macos-latest, macos-15, macos-15-intel]
+        options: [macos-latest, macos-26, macos-15, macos-15-intel]
   push:
     tags: ['v*']
 
