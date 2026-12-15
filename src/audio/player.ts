@@ -127,9 +127,19 @@ async function loadIndex(i: number, autoplay = true) {
     if (canStream(info.uri)) {
       // Plays while it arrives. If streaming fails, fall back to loading the whole file.
       ok = await engine.loadStream(info, ready.duration).catch((e) => {
-        console.warn('stream → whole file', e);
+        console.warn('stream failed', e);
         return null;
-      }) ?? (s.queue[s.index] === id && (await engine.load(uri ? { ...info, uri: trackUri(await ensureFetched(t)) } : info)));
+      }) ?? false;
+      if (!ok && s.queue[s.index] === id) {
+        if (uri) {
+          // The PC couldn't relay it live: wait for its own copy, then stream that.
+          engine.showLoading({ ...info, uri: '' });
+          const got = await ensureFetched(t);
+          if (s.queue[s.index] !== id) return;
+          const file = { ...info, uri: trackUri(got) };
+          ok = (await engine.loadStream(file, got.duration).catch(() => null)) ?? (s.queue[s.index] === id && (await engine.load(file)));
+        } else ok = await engine.load(info);
+      }
     } else ok = await engine.load(info);
     if (ok && autoplay) await engine.play();
   } catch (e) {

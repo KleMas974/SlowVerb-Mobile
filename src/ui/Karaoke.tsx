@@ -1,7 +1,7 @@
 // Karaoke pieces shared by the lyrics screen and the player's lyrics card.
 // The words fill up with a native animation (smooth, not driven by re-renders):
 // each line has one 0→1 value that runs in real time while the line is sung.
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, TextStyle, View } from 'react-native';
 import { engine } from '../audio/engine';
 import { LyricLine } from '../lib/lyrics';
@@ -55,30 +55,45 @@ const clamp = (x: number) => Math.min(1, Math.max(0, x));
  */
 function useRowProgress(t: number, end: number, state: RowState, playing: boolean, sync: number) {
   const [p] = useState(() => new Animated.Value(state === 'past' ? 1 : 0));
+  // Where the running animation is, computed (reading it back would mean stopping it = a hitch).
+  const run = useRef<{ from: number; at: number; secs: number; anim: Animated.CompositeAnimation } | null>(null);
+
+  const start = (from: number) => {
+    run.current?.anim.stop();
+    run.current = null;
+    p.setValue(from);
+    if (!playing || from >= 1) return;
+    const secs = ((1 - from) * Math.max(0.1, end - t)) / (engine.fx.speed || 1);
+    const anim = Animated.timing(p, { toValue: 1, duration: secs * 1000, easing: Easing.linear, useNativeDriver: true });
+    run.current = { from, at: Date.now(), secs, anim };
+    anim.start();
+  };
+  const target = () => clamp((engine.position + LEAD - t) / Math.max(0.1, end - t));
+
+  // Line starts / stops being sung, or play/pause: (re)start from the music's position.
   useEffect(() => {
-    let anim: Animated.CompositeAnimation | null = null;
-    if (state !== 'now') {
-      p.stopAnimation();
-      if (state === 'next') p.setValue(0);
-      else {
-        anim = Animated.timing(p, { toValue: 1, duration: 180, easing: Easing.out(Easing.quad), useNativeDriver: true });
-        anim.start();
-      }
-      return () => anim?.stop();
+    if (state === 'now') {
+      start(target());
+      return () => {
+        run.current?.anim.stop();
+        run.current = null;
+      };
     }
+    run.current?.anim.stop();
+    run.current = null;
+    if (state === 'next') p.setValue(0);
+    else Animated.timing(p, { toValue: 1, duration: 180, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+  }, [state, playing, t, end]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Twice a second: only touch the animation if it drifted from the music (seek, slow network…).
+  useEffect(() => {
+    if (state !== 'now' || !playing) return;
+    const r = run.current;
+    const want = target();
     const len = Math.max(0.1, end - t);
-    const target = clamp((engine.position + LEAD - t) / len);
-    p.stopAnimation((v) => {
-      // Small drift: keep going from where it is (no visible jump). Big one (seek): jump.
-      const from = Math.abs(v - target) * len > 0.25 ? target : v;
-      p.setValue(from);
-      if (!playing || from >= 1) return;
-      const secs = ((1 - from) * len) / (engine.fx.speed || 1);
-      anim = Animated.timing(p, { toValue: 1, duration: secs * 1000, easing: Easing.linear, useNativeDriver: true });
-      anim.start();
-    });
-    return () => anim?.stop();
-  }, [p, t, end, state, playing, sync]);
+    const at = r ? Math.min(1, r.from + ((Date.now() - r.at) / 1000 / Math.max(0.001, r.secs)) * (1 - r.from)) : -1;
+    if (!r ? want < 1 : Math.abs(at - want) * len > 0.25) start(want);
+  }, [sync]); // eslint-disable-line react-hooks/exhaustive-deps
   return p;
 }
 
@@ -150,16 +165,13 @@ export const Dots = memo(function Dots({ t, end, state, playing, sync, glow, siz
   }, [now, breath]);
   return (
     <Animated.View
-      style={[
-        s.dots,
-        {
-          gap: size * 0.7,
-          height: show.interpolate({ inputRange: [0, 1], outputRange: [size * 0.6, size * 2.8] }),
-          opacity: show.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }),
-          transform: [{ scale: breath.interpolate({ inputRange: [0, 1], outputRange: [1, 1.15] }) }],
-        },
-      ]}
+      style={{
+        justifyContent: 'center',
+        height: show.interpolate({ inputRange: [0, 1], outputRange: [size * 0.6, size * 2.8] }),
+        opacity: show,
+      }}
     >
+    <Animated.View style={[s.dots, { gap: size * 0.7, transform: [{ scale: breath.interpolate({ inputRange: [0, 1], outputRange: [1, 1.15] }) }] }]}>
       {[0, 1, 2].map((d) => (
         <View key={d} style={{ width: size, height: size }}>
           <View style={[s.dot, { width: size, height: size, borderRadius: size / 2, backgroundColor: 'rgba(255,255,255,0.28)' }]} />
@@ -177,6 +189,7 @@ export const Dots = memo(function Dots({ t, end, state, playing, sync, glow, siz
           />
         </View>
       ))}
+    </Animated.View>
     </Animated.View>
   );
 });
