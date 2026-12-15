@@ -80,7 +80,8 @@ async function loadIndex(i: number, autoplay = true) {
     const ok = await engine.load({ uri: trackUri(t), title: t.title, artist: t.artist, album: t.album, artwork: artUri(t) });
     if (ok && autoplay) await engine.play();
   } catch (e) {
-    update({ error: `Lecture impossible : ${t.title}` });
+    const why = String((e as Error)?.message ?? e).slice(0, 90);
+    update({ error: `Lecture impossible : ${t.title}${why ? ` (${why})` : ""}` });
     console.warn('load', e);
   }
 }

@@ -1,6 +1,6 @@
 // Full-screen player with the SlowVerb panel.
-import { useState } from 'react';
-import { Animated, LayoutAnimation, ScrollView, Switch, Text, useWindowDimensions, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { Animated, LayoutAnimation, PanResponder, ScrollView, Switch, Text, useWindowDimensions, View } from 'react-native';
 import { FadeIn, Pop, PressableScale, useSmooth } from '../ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -32,11 +32,39 @@ function activePreset(fx: FxParams) {
   return PRESETS.find((p) => Object.entries(p.fx).every(([k, v]) => Math.abs((fx[k as keyof FxParams] as number) - (v as number)) < 0.001))?.name;
 }
 
+/** Drag the player down (when scrolled to the top) to close it, like Apple Music. */
+function useSwipeDown(onClose: () => void) {
+  const dy = useRef(new Animated.Value(0)).current;
+  const scrollY = useRef(0);
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        // Only clearly-downward drags while the page is at the top: sliders (sideways) and scrolling keep working.
+        onMoveShouldSetPanResponderCapture: (_, g) => scrollY.current <= 2 && g.dy > 12 && g.dy > Math.abs(g.dx) * 1.6,
+        onPanResponderMove: (_, g) => dy.setValue(Math.max(0, g.dy)),
+        onPanResponderRelease: (_, g) => {
+          if (g.dy > 130 || (g.dy > 50 && g.vy > 0.8)) onClose();
+          else Animated.spring(dy, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+        },
+        onPanResponderTerminate: () => Animated.spring(dy, { toValue: 0, useNativeDriver: true }).start(),
+      }),
+    [dy, onClose]
+  );
+  const onScroll = (e: { nativeEvent: { contentOffset: { y: number } } }) => {
+    scrollY.current = e.nativeEvent.contentOffset.y;
+  };
+  return { dy, handlers: pan.panHandlers, onScroll };
+}
+
+const close = () => router.back();
+
 export default function Player() {
   const player = usePlayer();
   const lib = useLibrary();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const land = width > height;
+  const swipe = useSwipeDown(close);
   const [fxOpen, setFxOpen] = useState(false);
   const [seeking, setSeeking] = useState<number | null>(null);
   useTicker(engine.playing && seeking === null, 300);
@@ -58,14 +86,27 @@ export default function Player() {
   }
   const liked = lib.liked.includes(t.id);
   const top = coverColor ?? colorsFor(coverSeed(t))[0];
-  const art = Math.min(width - 48, 360);
+  // Landscape: cover on the left, everything else on the right.
+  const art = land
+    ? Math.max(120, Math.min(height - insets.top - insets.bottom - 100, width * 0.4 - 40, 360))
+    : Math.min(width - 48, 360);
   const pos = seeking ?? engine.position;
   const source = player.sourceId ? resolveCollection(lib, player.sourceId) : null;
   const preset = activePreset(engine.fx);
 
   return (
+    <Animated.View style={[s.root, { transform: [{ translateY: swipe.dy }] }]} {...swipe.handlers}>
     <LinearGradient colors={[top, mix(top, '#000000', 0.72), C.bg]} locations={[0, 0.55, 1]} style={s.root}>
-      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 6, paddingHorizontal: 24, paddingBottom: insets.bottom + 30 }}>
+      <ScrollView
+        onScroll={swipe.onScroll}
+        scrollEventThrottle={16}
+        contentContainerStyle={{
+          paddingTop: insets.top + 6,
+          paddingLeft: 24 + insets.left,
+          paddingRight: 24 + insets.right,
+          paddingBottom: insets.bottom + 30,
+        }}
+      >
         <View style={s.top}>
           <IconButton icon="chevron-down" size={30} onPress={() => router.back()} />
           <View style={{ flex: 1, alignItems: 'center' }}>
@@ -77,15 +118,19 @@ export default function Player() {
           <IconButton icon="ellipsis-horizontal" size={24} onPress={() => openTrackMenu(t.id)} />
         </View>
 
-        <View style={[s.artWrap, { marginTop: fxOpen ? 16 : 36 }]}>
+        <View style={land ? s.landRow : undefined}>
+        <View style={land ? { width: art + 24 } : undefined}>
+        <View style={[s.artWrap, { marginTop: land ? 14 : fxOpen ? 16 : 36 }]}>
           <Animated.View style={{ transform: [{ scale: coverScale }] }}>
             <FadeIn key={t.id} from={0}>
-              <TrackCover track={t} size={fxOpen ? art * 0.55 : art} radius={8} />
+              <TrackCover track={t} size={fxOpen && !land ? art * 0.55 : art} radius={8} />
             </FadeIn>
           </Animated.View>
         </View>
+        </View>
+        <View style={land ? { flex: 1 } : undefined}>
 
-        <View style={s.titleRow}>
+        <View style={[s.titleRow, land && { marginTop: 14 }]}>
           <FadeIn key={t.id} from={6} style={{ flex: 1 }}>
             <Text style={s.title} numberOfLines={1}>
               {t.title}
@@ -185,14 +230,18 @@ export default function Player() {
             </View>
           </FadeIn>
         )}
+        </View>
+        </View>
       </ScrollView>
     </LinearGradient>
+    </Animated.View>
   );
 }
 
 const s = themed(() => ({
   root: { flex: 1, backgroundColor: C.bg },
   top: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  landRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 28 },
   topSmall: { color: C.sub, fontSize: 10, fontWeight: '700', letterSpacing: 1 },
   topBig: { color: C.text, fontSize: 13, fontWeight: '700', marginTop: 2 },
   artWrap: { alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 24, shadowOffset: { width: 0, height: 10 }, elevation: 14 },

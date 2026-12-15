@@ -2,8 +2,8 @@
   "expo": {
     "name": "MariRiRi",
     "slug": "slowverb-mobile",
-    "version": "0.5.1",
-    "orientation": "portrait",
+    "version": "0.5.2",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0b0b10",
@@ -37,6 +37,7 @@
         "react-native-audio-api",
         {
           "iosBackgroundMode": true,
+          "enableFFmpeg": true,
           "androidForegroundService": true,
           "androidFSTypes": [
             "mediaPlayback"
