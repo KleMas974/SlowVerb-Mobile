@@ -20,8 +20,13 @@
 - [ ] **Récap à deux** : chaque semaine / chaque mois, et un gros récap en fin d'année.
 - [ ] **Fond animé** : la couleur de la pochette ondule derrière le lecteur.
 
+### À étudier
+- [ ] **Lecture instantanée (comme Lyra)** : jouer le son pendant qu'il arrive au lieu d'attendre le fichier entier (lecteur en streaming progressif + PC qui envoie au fur et à mesure).
+
 ### Déjà fait (arrive avec la prochaine version)
 - [x] Streaming depuis le PC par défaut : rien n'est stocké sur le téléphone.
+- [x] Le message d'import ne se mélange plus avec les boutons (fond opaque).
+- [x] Le clavier ne s'ouvre plus tout seul quand on colle un lien.
 
 ## Avant tout
 - [ ] Lecture impossible sur iPhone : attendre le message détaillé (0.5.2 / 0.5.3) et corriger.
