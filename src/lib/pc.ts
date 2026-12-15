@@ -95,7 +95,7 @@ export async function savePCItem(base: string, it: PCItem): Promise<string> {
   const id = `pc:${it.key}`;
   if (getLibrary().tracks[id]) {
     addToLibrary(id);
-  } else if (getLibrary().keepOnPhone === false) {
+  } else if (getLibrary().keepOnPhone !== true) {
     // streaming only: the song stays on the PC, played over Wi-Fi / 4G (Tailscale)
     addTracks([{
       id, title: it.title, artist: it.artist, album: it.album || UNKNOWN_ALBUM, duration: it.duration ?? 0,

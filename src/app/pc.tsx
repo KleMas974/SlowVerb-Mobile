@@ -139,13 +139,13 @@ export default function PCScreen() {
             <View style={{ flex: 1 }}>
               <Text style={s.title}>Garder les sons sur l’iPhone</Text>
               <Text style={s.sub}>
-                {lib.keepOnPhone === false
+                {lib.keepOnPhone !== true
                   ? 'Désactivé : les nouveaux sons restent sur le PC et s’écoutent en streaming (Wi-Fi, ou 4G avec Tailscale). Ça ne prend pas de place sur le téléphone, mais il faut du réseau et le PC allumé.'
                   : 'Activé : chaque son ajouté est copié sur le téléphone et marche sans réseau, même en mode avion.'}
               </Text>
             </View>
             <Switch
-              value={lib.keepOnPhone !== false}
+              value={lib.keepOnPhone === true}
               onValueChange={setKeepOnPhone}
               trackColor={{ true: C.accent, false: C.cardHi }}
               thumbColor="#fff"

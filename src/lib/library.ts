@@ -40,7 +40,7 @@ type State = {
   plays: Play[];
   pc?: { address: string; name: string }; // the home PC that downloads links (SlowVerb PC)
   pendingLinks?: string[]; // links pasted while the PC was unreachable
-  keepOnPhone?: boolean; // links: copy songs onto the phone (default) or only stream them from the PC
+  keepOnPhone?: boolean; // links: copy songs onto the phone, or only stream them from the PC (default, saves space)
   theme?: ThemeSettings;
   profile?: { name?: string; avatar?: string }; // avatar: file name in <documents>/theme (web: data URL)
   device?: string; // random id of this phone (backups + sending songs between phones)
