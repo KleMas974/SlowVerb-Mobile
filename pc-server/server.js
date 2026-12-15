@@ -206,13 +206,13 @@ async function spotifyApi(pathAndQuery) {
   return r.json();
 }
 async function spotifyFullPlaylist(id) {
-  const fields = 'next,items(track(id,name,duration_ms,artists(name),album(name,images)))';
-  let page = await spotifyApi(`playlists/${id}/tracks?limit=100&fields=${encodeURIComponent(fields)}`);
+  // (Spotify renamed /tracks to /items in 2025: the song is now under 'item')
+  let page = await spotifyApi(`playlists/${id}/items?limit=50`);
   if (!page) return null;
   const out = [];
   while (page) {
     for (const it of page.items || []) {
-      const t = it.track;
+      const t = it.item || it.track;
       if (!t || !t.id) continue;
       out.push({ key: `spotify:${t.id}`, meta: { title: t.name, artist: (t.artists || []).map((a) => a.name).join(', '), album: t.album?.name || '', duration: (t.duration_ms || 0) / 1000, art: t.album?.images?.[0]?.url } });
     }
