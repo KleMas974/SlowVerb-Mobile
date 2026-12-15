@@ -3,8 +3,9 @@
 // the MP3s + covers into the app (they stay on the phone, offline, for good).
 import { Platform } from 'react-native';
 import * as Network from 'expo-network';
-import { deleteTrackFiles, saveDownloadedTrack } from './importer';
-import { addToLibrary, addToPlaylist, addTracks, createPlaylist, getLibrary, replaceTrack, setPC, Track, UNKNOWN_ALBUM } from './library';
+import { File } from 'expo-file-system';
+import { artDir, deleteTrackFiles, saveDownloadedTrack } from './importer';
+import { addToLibrary, addToPlaylist, addTracks, createPlaylist, getLibrary, reorderPlaylist, setPlaylistImage, replaceTrack, setPC, Track, UNKNOWN_ALBUM } from './library';
 
 export const PC_PORT = 47800;
 
@@ -16,7 +17,7 @@ type JobItem = {
   album?: string; duration?: number; audio?: string; art?: string | null; key?: string;
 };
 type Job = {
-  id: string; status: 'resolving' | 'running' | 'done' | 'error'; kind: string | null; title: string | null;
+  id: string; status: 'resolving' | 'running' | 'done' | 'error'; kind: string | null; title: string | null; cover?: string | null;
   error: string | null; total: number; done: number; items: JobItem[];
 };
 
@@ -109,6 +110,31 @@ export async function savePCItem(base: string, it: PCItem): Promise<string> {
   return id;
 }
 
+const prefetched = new Set<string>();
+/** Ask the PC to start downloading a song in the background (no waiting), so a tap on it later starts at once. */
+export function prefetchOnPC(link: string) {
+  const pc = getLibrary().pc;
+  if (!pc || prefetched.has(link)) return;
+  prefetched.add(link);
+  fetchTimeout(`http://${pc.address}/api/jobs`, 5000, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: link }),
+  }).catch(() => prefetched.delete(link));
+}
+
+/** The playlist's own picture (Spotify / Deezer / YouTube cover), kept on the phone. */
+async function savePlaylistImage(id: string, url: string) {
+  if (getLibrary().playlists.find((p) => p.id === id)?.image) return;
+  try {
+    if (Platform.OS === 'web') return setPlaylistImage(id, url);
+    const f = await File.downloadFileAsync(url, new File(artDir(), `pl_${id}.jpg`), { idempotent: true });
+    setPlaylistImage(id, f.name);
+  } catch (e) {
+    console.warn('playlist cover', e);
+  }
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -127,6 +153,7 @@ export async function downloadViaPC(pc: PCInfo, link: string, onProgress?: Progr
   const saved = new Map<number, string>(); // item n → track id
   const failed = new Set<number>();
   let misses = 0;
+  let playlistId: string | null = null;
   onProgress?.(0, 0, 'Le PC lit le lien…');
 
   while (true) {
@@ -140,6 +167,16 @@ export async function downloadViaPC(pc: PCInfo, link: string, onProgress?: Progr
       try {
         const id = await savePCItem(base, { key: it.key, audio: it.audio, art: it.art, title: it.title, artist: it.artist, album: it.album, duration: it.duration });
         saved.set(it.n, id);
+        // Playlists: create it with the first song and fill it as songs arrive,
+        // so it exists even if the import is interrupted.
+        if (job.kind === 'playlist') {
+          if (!playlistId) {
+            const name = job.title || 'Playlist importée';
+            playlistId = getLibrary().playlists.find((p) => p.name === name)?.id ?? createPlaylist(name).id;
+            if (job.cover) void savePlaylistImage(playlistId, job.cover);
+          }
+          addToPlaylist(playlistId, [id]);
+        }
       } catch (e) {
         console.warn('pc save', it.title, e);
         failed.add(it.n);
@@ -168,11 +205,8 @@ export async function downloadViaPC(pc: PCInfo, link: string, onProgress?: Progr
 
   const ids = job.items.filter((i) => saved.has(i.n)).sort((a, b) => a.n - b.n).map((i) => saved.get(i.n)!);
   if (!ids.length) throw new Error(job.error || 'Rien n\'a pu être téléchargé');
-  if (job.kind === 'playlist' && ids.length > 1) {
-    const existing = getLibrary().playlists.find((p) => p.name === job.title);
-    if (existing) addToPlaylist(existing.id, ids);
-    else createPlaylist(job.title || 'Playlist importée', ids);
-  }
+  // Put the playlist in the same order as on Spotify / YouTube (songs arrive in any order).
+  if (playlistId) reorderPlaylist(playlistId, ids);
   const title = ids.length === 1 ? getLibrary().tracks[ids[0]]?.title ?? job.title ?? '' : `${job.title ?? 'Playlist'} (${ids.length} titres)`;
   return { added: ids.length, title: failed.size ? `${title} · ${failed.size} introuvable${failed.size > 1 ? 's' : ''}` : title };
 }

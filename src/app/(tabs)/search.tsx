@@ -14,6 +14,7 @@ import { CollectionCover } from '../../ui/Cover';
 import { TrackRow } from '../../ui/TrackRow';
 import { looksLikeLink, runLinkImport, useImportState } from '../../ui/useImport';
 import { BOTTOM_SPACE } from '../../ui/common';
+import { prefetchOnPC } from '../../lib/pc';
 import { C, themed, colorsFor } from '../../ui/theme';
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -74,6 +75,10 @@ export default function Search() {
         if (ctl.signal.aborted) return;
         setYtArtists(c.status === 'fulfilled' ? c.value.slice(0, 2) : []);
         setSongs(a.status === 'fulfilled' ? a.value : []);
+        // The top song is very likely the one she wants: the PC starts fetching it now.
+        const top = a.status === 'fulfilled' ? a.value[0] : undefined;
+        // Only once she stopped typing for a moment, so we don't fetch half-typed searches.
+        if (top && !getLibrary().tracks[libId(top)]) setTimeout(() => !ctl.signal.aborted && prefetchOnPC(linkFor(top)), 1500);
         setVideos(b.status === 'fulfilled' ? b.value : []);
         setOnlineState(a.status === 'rejected' && b.status === 'rejected' ? 'error' : 'idle');
       });

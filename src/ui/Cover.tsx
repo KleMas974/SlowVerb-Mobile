@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { artUri } from '../lib/importer';
+import { artUri, playlistImageUri } from '../lib/importer';
 import { Collection, LibraryState, Track, UNKNOWN_ALBUM } from '../lib/library';
 import { C, themed, colorsFor } from './theme';
 
@@ -38,6 +38,8 @@ export function CollectionCover({ col, lib, size, radius = 6 }: Props & { col: C
       </LinearGradient>
     );
   }
+  const img = playlistImageUri(col.image);
+  if (img) return <Image source={{ uri: img }} style={{ width: size, height: size, borderRadius: radius }} contentFit="cover" transition={150} />;
   const withArt = col.trackIds.map((id) => lib.tracks[id]).filter((t) => t?.art);
   // Up to 4 distinct covers → mosaic, like a streaming app.
   const seen = new Set<string>();

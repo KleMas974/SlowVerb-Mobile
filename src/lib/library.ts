@@ -25,6 +25,7 @@ export type Playlist = {
   trackIds: string[];
   createdAt: number;
   updatedAt: number;
+  image?: string; // cover picture: a file name in the art folder, or a web URL
 };
 
 // One entry per listen (counted after 30 s or half the song).
@@ -152,12 +153,24 @@ function editPlaylist(id: string, fn: (p: Playlist) => Playlist) {
   set({ ...state, playlists: state.playlists.map((p) => (p.id === id ? { ...fn(p), updatedAt: Date.now() } : p)) });
 }
 
+export function setPlaylistImage(id: string, image: string | undefined) {
+  editPlaylist(id, (p) => ({ ...p, image }));
+}
+
 export function renamePlaylist(id: string, name: string) {
   editPlaylist(id, (p) => ({ ...p, name: name.trim() || p.name }));
 }
 
 export function addToPlaylist(id: string, trackIds: string[]) {
   editPlaylist(id, (p) => ({ ...p, trackIds: [...p.trackIds, ...trackIds.filter((t) => !p.trackIds.includes(t))] }));
+}
+
+/** Put these songs first, in this order (the playlist's other songs keep their place after). */
+export function reorderPlaylist(id: string, ordered: string[]) {
+  editPlaylist(id, (p) => {
+    const first = ordered.filter((t) => p.trackIds.includes(t));
+    return { ...p, trackIds: [...first, ...p.trackIds.filter((t) => !first.includes(t))] };
+  });
 }
 
 export function removeFromPlaylist(id: string, trackId: string) {
@@ -213,7 +226,7 @@ export function finishPlay(trackId: string, seconds: number) {
 
 // ---------- Collections (what a list screen shows) ----------
 // id formats: "liked", "all", "pl:<playlistId>", "artist:<name>", "album:<name>"
-export type Collection = { id: string; kind: 'liked' | 'all' | 'playlist' | 'artist' | 'album'; title: string; subtitle: string; trackIds: string[] };
+export type Collection = { id: string; kind: 'liked' | 'all' | 'playlist' | 'artist' | 'album'; title: string; subtitle: string; trackIds: string[]; image?: string };
 
 export function resolveCollection(s: State, id: string): Collection | null {
   if (id === 'liked') return { id, kind: 'liked', title: 'Titres likés', subtitle: 'Playlist', trackIds: s.liked.filter((t) => s.tracks[t]) };
@@ -222,7 +235,7 @@ export function resolveCollection(s: State, id: string): Collection | null {
   const key = rest.join(':');
   if (kind === 'pl') {
     const p = s.playlists.find((x) => x.id === key);
-    return p ? { id, kind: 'playlist', title: p.name, subtitle: 'Playlist', trackIds: p.trackIds.filter((t) => s.tracks[t]) } : null;
+    return p ? { id, kind: 'playlist', title: p.name, subtitle: 'Playlist', trackIds: p.trackIds.filter((t) => s.tracks[t]), image: p.image } : null;
   }
   if (kind === 'artist') return { id, kind: 'artist', title: key, subtitle: 'Artiste', trackIds: s.trackOrder.filter((t) => s.tracks[t].artist === key) };
   if (kind === 'album') return { id, kind: 'album', title: key, subtitle: 'Album', trackIds: s.trackOrder.filter((t) => s.tracks[t].album === key) };

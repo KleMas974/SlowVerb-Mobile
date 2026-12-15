@@ -141,7 +141,8 @@ async function resolveYtDlp(url) {
       url: e.url || `https://www.youtube.com/watch?v=${e.id}`,
       meta: { title: e.title, duration: e.duration },
     }));
-    return { kind: 'playlist', title: j.title || 'Playlist', entries };
+    const thumbs = (j.thumbnails || []).filter((t) => t && t.url).sort((x, y) => (y.width || 0) - (x.width || 0));
+    return { kind: 'playlist', title: j.title || 'Playlist', cover: thumbs[0]?.url || null, entries };
   }
   return { kind: 'track', title: j.title, entries: [{ url: j.webpage_url || url.toString(), info: j }] };
 }
@@ -272,14 +273,15 @@ async function downloadSong(entry) {
 
   const base = safeName(cacheId);
   const printed = await run(YTDLP, [
-    ...YT_BASE, '-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', '0',
+    // m4a straight from YouTube (no re-encoding = several seconds faster); other formats get converted to m4a.
+    ...YT_BASE, '-f', 'bestaudio[ext=m4a]/bestaudio/best', '-x', '--audio-format', 'm4a',
     '--no-playlist', '--embed-metadata', '--write-thumbnail', '--convert-thumbnails', 'jpg',
     '--ffmpeg-location', FFMPEG, '--no-progress', '-P', MUSIC, '-o', `${base}.%(ext)s`,
     '--print', 'after_move:%(.{title,track,artist,creator,album,duration,channel,uploader})j',
     '--', source,
   ]);
   const info = JSON.parse(printed.trim().split('\n').pop());
-  const file = `${base}.mp3`;
+  const file = fs.existsSync(path.join(MUSIC, `${base}.m4a`)) ? `${base}.m4a` : `${base}.mp3`;
   if (!fs.existsSync(path.join(MUSIC, file))) throw new Error('Téléchargement incomplet');
 
   // Square cover: the given one (Spotify/Deezer/Apple) or the YouTube thumbnail cropped.
@@ -336,8 +338,9 @@ const inboxFile = (d) => path.join(INBOX, d + '.json');
 const readInbox = (d) => { try { return JSON.parse(fs.readFileSync(inboxFile(d), 'utf8')); } catch { return []; } };
 const fileForKey = (key) => {
   const k = path.basename(String(key));
-  if (!fs.existsSync(path.join(MUSIC, k + '.mp3'))) return null;
-  return { audio: `/files/${encodeURIComponent(k + '.mp3')}`, art: fs.existsSync(path.join(MUSIC, k + '.cover.jpg')) ? `/files/${encodeURIComponent(k + '.cover.jpg')}` : null };
+  const ext = ['.mp3', '.m4a'].find((e) => fs.existsSync(path.join(MUSIC, k + e)));
+  if (!ext) return null;
+  return { audio: `/files/${encodeURIComponent(k + ext)}`, art: fs.existsSync(path.join(MUSIC, k + '.cover.jpg')) ? `/files/${encodeURIComponent(k + '.cover.jpg')}` : null };
 };
 function readRaw(req, max) {
   return new Promise((resolve, reject) => {
@@ -413,7 +416,7 @@ const publicJob = (j) => ({
       album: i.song.album, duration: i.song.duration,
       audio: `/files/${encodeURIComponent(i.song.file)}`,
       art: i.song.art ? `/files/${encodeURIComponent(i.song.art)}` : null,
-      key: i.song.file.replace(/\.mp3$/, ''),
+      key: i.song.file.replace(/\.(mp3|m4a)$/, ''),
     }),
   })),
 });
@@ -543,12 +546,14 @@ const server = http.createServer(async (req, res) => {
     }
     const fm = u.pathname.match(/^\/files\/([^/]+)$/);
     if (fm) {
-      const name = path.basename(decodeURIComponent(fm[1]));
+      let name = path.basename(decodeURIComponent(fm[1]));
+      // Phones build '<key>.mp3' links: serve the .m4a when that's what the PC has.
+      if (name.endsWith('.mp3') && !fs.existsSync(path.join(MUSIC, name))) name = name.slice(0, -4) + '.m4a';
       const p = path.join(MUSIC, name);
       if (!fs.existsSync(p)) return send(res, 404, { error: 'fichier absent' });
       const size = fs.statSync(p).size;
       res.writeHead(200, {
-        'Content-Type': name.endsWith('.mp3') ? 'audio/mpeg' : 'image/jpeg',
+        'Content-Type': name.endsWith('.mp3') ? 'audio/mpeg' : name.endsWith('.m4a') ? 'audio/mp4' : 'image/jpeg',
         'Content-Length': size, 'Access-Control-Allow-Origin': '*',
       });
       return fs.createReadStream(p).pipe(res);

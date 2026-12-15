@@ -28,6 +28,13 @@ export function artUri(t?: Track | null) {
   return new File(artDir(), t.art).uri;
 }
 
+/** Playlist picture (see Playlist.image). */
+export function playlistImageUri(img?: string) {
+  if (!img) return undefined;
+  if (Platform.OS === 'web' || /^(https?:|data:|blob:|file:)/.test(img)) return img;
+  return new File(artDir(), img).uri;
+}
+
 export type ImportResult = { added: number; failed: string[] };
 
 export async function pickAndImport(onProgress?: (done: number, total: number) => void): Promise<ImportResult> {
