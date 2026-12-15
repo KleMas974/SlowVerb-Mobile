@@ -1,7 +1,9 @@
 // Full-screen player with the SlowVerb panel.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Overlays } from '../ui/Overlays';
-import { Animated, LayoutAnimation, PanResponder, ScrollView, Switch, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, LayoutAnimation, PanResponder, ScrollView, Switch, Text, useWindowDimensions, View } from 'react-native';
+import { useNavigation } from 'expo-router';
+import { heroFrom } from '../ui/hero';
 import { FadeIn, Pop, PressableScale, useSmooth } from '../ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -36,7 +38,7 @@ function activePreset(fx: FxParams) {
 }
 
 /** Drag the player down (when scrolled to the top) to close it, like Apple Music. */
-function useSwipeDown(onClose: () => void) {
+function useSwipeDown(onClose: (dy: number) => void) {
   const dy = useRef(new Animated.Value(0)).current;
   const scrollY = useRef(0);
   const pan = useMemo(
@@ -46,7 +48,7 @@ function useSwipeDown(onClose: () => void) {
         onMoveShouldSetPanResponderCapture: (_, g) => scrollY.current <= 2 && g.dy > 12 && g.dy > Math.abs(g.dx) * 1.6,
         onPanResponderMove: (_, g) => dy.setValue(Math.max(0, g.dy)),
         onPanResponderRelease: (_, g) => {
-          if (g.dy > 130 || (g.dy > 50 && g.vy > 0.8)) onClose();
+          if (g.dy > 130 || (g.dy > 50 && g.vy > 0.8)) onClose(g.dy);
           else Animated.spring(dy, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
         },
         onPanResponderTerminate: () => Animated.spring(dy, { toValue: 0, useNativeDriver: true }).start(),
@@ -56,7 +58,7 @@ function useSwipeDown(onClose: () => void) {
   const onScroll = (e: { nativeEvent: { contentOffset: { y: number } } }) => {
     scrollY.current = e.nativeEvent.contentOffset.y;
   };
-  return { dy, handlers: pan.panHandlers, onScroll };
+  return { dy, handlers: pan.panHandlers, onScroll, scrollY };
 }
 
 /** Swipe the cover sideways to change song: it follows the finger, flies out, the new one slides in. */
@@ -86,7 +88,70 @@ function useCoverSwipe(width: number) {
   return { dx, handlers: pan.panHandlers };
 }
 
-const close = () => router.back();
+/**
+ * Opening / closing like Apple Music: the sheet slides up over the app while the cover grows
+ * out of the mini-player into its place; closing (chevron, swipe down, back) does the reverse.
+ */
+type BeforeRemove = { addListener: (ev: 'beforeRemove', cb: (e: { preventDefault(): void; data: { action: object } }) => void) => () => void; dispatch: (a: object) => void };
+
+function usePresentation(getScroll: () => number) {
+  const open = useRef(new Animated.Value(0)).current; // sheet: 0 = below the screen, 1 = in place
+  const fly = useRef(new Animated.Value(0)).current; // cover: 0 = on the mini-player, 1 = in place
+  const lift = useRef(new Animated.Value(0)).current; // where the sheet was dragged / scrolled to when closing
+  const [from] = useState(heroFrom);
+  const [flying, setFlying] = useState(!!from);
+  const started = useRef(false);
+  const leaving = useRef(false);
+  const allow = useRef(false);
+  const nav = useNavigation();
+
+  const start = () => {
+    if (started.current) return;
+    started.current = true;
+    Animated.parallel([
+      Animated.timing(open, { toValue: 1, duration: 380, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(fly, { toValue: 1, duration: 460, easing: Easing.bezier(0.2, 0.9, 0.25, 1), useNativeDriver: true }),
+    ]).start(() => !leaving.current && setFlying(false));
+  };
+  // Normally started once the top bar is laid out; this is just a safety net.
+  useEffect(() => {
+    const t = setTimeout(start, 120);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Plays the closing animation, then really leaves. `dy` = how far the sheet was dragged down. */
+  const leave = (dy: number, then: () => void) => {
+    if (leaving.current) return;
+    leaving.current = true;
+    open.stopAnimation();
+    fly.stopAnimation();
+    lift.setValue(dy - getScroll());
+    setFlying(!!from);
+    Animated.parallel([
+      Animated.timing(open, { toValue: 0, duration: 300, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(fly, { toValue: 0, duration: 340, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
+    ]).start(() => {
+      allow.current = true;
+      then();
+    });
+  };
+
+  // Any other way out (system back…) also gets the animation.
+  useEffect(
+    () =>
+      (nav as unknown as BeforeRemove).addListener('beforeRemove', (e) => {
+        if (allow.current) return;
+        e.preventDefault();
+        leave(0, () => (nav as unknown as BeforeRemove).dispatch(e.data.action));
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [nav]
+  );
+
+  const close = (dy = 0) => leave(dy, () => router.back());
+  return { open, fly, lift, from, flying, start, close };
+}
 
 export default function Player() {
   const player = usePlayer();
@@ -94,7 +159,10 @@ export default function Player() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const land = width > height;
+  const show = usePresentation(() => swipe.scrollY.current);
+  const close = show.close;
   const swipe = useSwipeDown(close);
+  const [topH, setTopH] = useState(44);
   const coverSwipe = useCoverSwipe(width);
   const fx = useGirly();
   const sleep = useSleep();
@@ -128,8 +196,17 @@ export default function Player() {
   const source = player.sourceId ? resolveCollection(lib, player.sourceId) : null;
   const preset = activePreset(engine.fx);
 
+  // Where the big cover sits (portrait), so the flying copy can land exactly on it.
+  const hero = show.from && show.flying && !land ? show.from : null;
+  const destX = 24 + insets.left + (width - 48 - insets.left - insets.right - art) / 2;
+  const destY = insets.top + 6 + topH + 36;
+  const endScale = engine.playing || engine.loading ? 1 : 0.86;
+  const sheetY = Animated.add(show.open.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }), swipe.dy);
+
   return (
-    <Animated.View style={[s.root, { transform: [{ translateY: swipe.dy }] }]} {...swipe.handlers}>
+    <View style={{ flex: 1 }}>
+    <Animated.View pointerEvents="none" style={[s.dim, { opacity: show.open.interpolate({ inputRange: [0, 1], outputRange: [0, 0.6] }) }]} />
+    <Animated.View style={[s.root, { transform: [{ translateY: sheetY }] }]} {...swipe.handlers}>
     <LinearGradient colors={[top, mix(top, '#000000', 0.72), C.bg]} locations={[0, 0.55, 1]} style={s.root}>
       {fx.aurora && <Aurora color={top} />}
       <ScrollView
@@ -142,8 +219,14 @@ export default function Player() {
           paddingBottom: insets.bottom + 30,
         }}
       >
-        <View style={s.top}>
-          <IconButton icon="chevron-down" size={30} onPress={() => router.back()} />
+        <View
+          style={s.top}
+          onLayout={(e) => {
+            setTopH(e.nativeEvent.layout.height);
+            requestAnimationFrame(show.start);
+          }}
+        >
+          <IconButton icon="chevron-down" size={30} onPress={() => close()} />
           <View style={{ flex: 1, alignItems: 'center' }}>
             <Text style={s.topSmall}>EN LECTURE DEPUIS</Text>
             <Text style={s.topBig} numberOfLines={1}>
@@ -174,7 +257,7 @@ export default function Player() {
             }}
           >
             {fx.halo && <Halo size={fxOpen && !land ? art * 0.55 : art} color={top} playing={engine.playing} />}
-            <FadeIn key={t.id} from={0}>
+            <FadeIn key={t.id} from={0} style={hero ? { opacity: 0 } : undefined}>
               <TrackCover track={t} size={fxOpen && !land ? art * 0.55 : art} radius={8} />
             </FadeIn>
           </Animated.View>
@@ -297,11 +380,35 @@ export default function Player() {
     </LinearGradient>
       <Overlays />
     </Animated.View>
+    {hero && (
+      <Animated.View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          left: destX,
+          top: destY,
+          transform: [
+            { translateX: show.fly.interpolate({ inputRange: [0, 1], outputRange: [hero.x + hero.size / 2 - (destX + art / 2), 0] }) },
+            {
+              translateY: Animated.add(
+                show.fly.interpolate({ inputRange: [0, 1], outputRange: [hero.y + hero.size / 2 - (destY + art / 2), 0] }),
+                Animated.multiply(show.lift, show.fly)
+              ),
+            },
+            { scale: show.fly.interpolate({ inputRange: [0, 1], outputRange: [hero.size / art, endScale] }) },
+          ],
+        }}
+      >
+        <TrackCover track={t} size={art} radius={8} />
+      </Animated.View>
+    )}
+    </View>
   );
 }
 
 const s = themed(() => ({
   root: { flex: 1, backgroundColor: C.bg },
+  dim: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: '#000' },
   top: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   landRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 28 },
   moon: { flexDirection: 'row', alignItems: 'center', gap: 4, marginRight: 4 },

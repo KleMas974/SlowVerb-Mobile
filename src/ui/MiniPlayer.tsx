@@ -1,6 +1,7 @@
 // Floating card above the tabs with the current song; tap opens the full player.
-import { Pressable, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { ComponentRef, useMemo, useRef } from 'react';
+import { PanResponder, Pressable, Text, View } from 'react-native';
+import { openPlayerFrom } from './hero';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { engine } from '../audio/engine';
 import { currentTrack, next, togglePlay, usePlayer } from '../audio/player';
@@ -18,6 +19,18 @@ export function MiniPlayer() {
   const lib = useLibrary();
   const t = currentTrack();
   const coverColor = useCoverColor(t);
+  const cover = useRef<ComponentRef<typeof View>>(null);
+  // Swipe the card up to open the player too.
+  const swipeUp = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponderCapture: (_, g) => g.dy < -10 && Math.abs(g.dy) > Math.abs(g.dx) * 1.5,
+        onPanResponderRelease: (_, g) => {
+          if (g.dy < -25) openPlayerFrom(cover.current);
+        },
+      }),
+    []
+  );
   if (!t) return null;
   const liked = lib.liked.includes(t.id);
   const progress = engine.duration ? engine.position / engine.duration : 0;
@@ -26,12 +39,15 @@ export function MiniPlayer() {
   const tint = coverColor ? mix(coverColor, '#000000', 0.25) : mix(colorsFor(coverSeed(t))[1], '#000000', 0.15);
   return (
     <FadeIn from={40}>
-    <PressableScale scaleTo={0.98} style={[s.wrap, { backgroundColor: tint }]} onPress={() => router.push('/player')}>
+    <View {...swipeUp.panHandlers}>
+    <PressableScale scaleTo={0.98} style={[s.wrap, { backgroundColor: tint }]} onPress={() => openPlayerFrom(cover.current)}>
       <View style={s.track}>
         <View style={[s.bar, { width: `${Math.min(100, progress * 100)}%` }]} />
       </View>
       <View style={s.inner}>
-        <TrackCover track={t} size={46} radius={6} />
+        <View ref={cover} collapsable={false}>
+          <TrackCover track={t} size={46} radius={6} />
+        </View>
         <View style={{ flex: 1 }}>
           <Text style={s.title} numberOfLines={1}>
             {t.title}
@@ -59,6 +75,7 @@ export function MiniPlayer() {
         </PressableScale>
       </View>
     </PressableScale>
+    </View>
     </FadeIn>
   );
 }

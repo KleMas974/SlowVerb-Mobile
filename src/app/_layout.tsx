@@ -62,7 +62,8 @@ export default function RootLayout() {
       <ThemeProvider value={navTheme}>
         <Stack
           key={version === first ? 'app' : `app-${version}`}
-          screenLayout={({ children }) => <SceneBackground>{children}</SceneBackground>}
+          // The player draws its own background: it slides over the app, which stays visible behind it.
+          screenLayout={({ children, route }) => (route.name === 'player' ? children : <SceneBackground>{children}</SceneBackground>)}
           screenOptions={{
             headerShown: false,
             contentStyle: { backgroundColor: 'transparent' },
@@ -95,8 +96,10 @@ export default function RootLayout() {
           <Stack.Screen
             name="player"
             options={{
-              presentation: 'fullScreenModal',
-              animation: 'slide_from_bottom',
+              // Its own animation: the sheet slides up while the cover grows out of the mini-player.
+              presentation: 'transparentModal',
+              animation: 'none',
+              contentStyle: { backgroundColor: 'transparent' },
             }}
           />
         </Stack>
