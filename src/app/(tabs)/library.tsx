@@ -13,7 +13,9 @@ import { CollectionCover } from '../../ui/Cover';
 import { openPlaylistMenu, openPrompt } from '../../ui/Sheets';
 import { PinnedRow } from '../../ui/Pinned';
 import { runImport, runLinkImport } from '../../ui/useImport';
-import { BOTTOM_SPACE, EmptyState, IconButton, ImportButton } from '../../ui/common';
+import { BOTTOM_SPACE, EmptyState, FilterBar, IconButton, ImportButton, matches } from '../../ui/common';
+import { TrackRow } from '../../ui/TrackRow';
+import { currentTrack } from '../../audio/player';
 import { C, themed } from '../../ui/theme';
 
 type Filter = 'all' | 'playlists' | 'artists' | 'albums';
@@ -29,6 +31,8 @@ export default function Library() {
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('recent');
   const [grid, setGrid] = useState(false);
+  const [q, setQ] = useState('');
+  const searching = q.trim().length > 0;
 
   const items = useMemo(() => {
     const pls = lib.playlists.map((p) => ({ col: resolveCollection(lib, 'pl:' + p.id)!, at: p.updatedAt }));
@@ -50,8 +54,23 @@ export default function Library() {
     const pinned: Collection[] = [];
     if (filter === 'all' || filter === 'playlists') pinned.push(resolveCollection(lib, 'liked')!);
     if (filter === 'all') pinned.push(resolveCollection(lib, 'all')!);
-    return [...pinned, ...list.map((x) => x.col)];
-  }, [lib, filter, sort]);
+    const all = [...pinned, ...list.map((x) => x.col)];
+    return searching ? all.filter((c) => matches(q, `${c.title} ${c.subtitle ?? ''}`)) : all;
+  }, [lib, filter, sort, q, searching]);
+  // While typing: her songs that match too (title, artist, album).
+  const songs = useMemo(
+    () => (searching ? lib.trackOrder.filter((id) => { const t = lib.tracks[id]; return t && matches(q, `${t.title} ${t.artist} ${t.album}`); }).slice(0, 60) : []),
+    [lib, q, searching],
+  );
+  type Row = { kind: 'col'; c: Collection } | { kind: 'head'; label: string } | { kind: 'song'; id: string };
+  const rows: Row[] = searching
+    ? [
+        ...items.map((c) => ({ kind: 'col' as const, c })),
+        ...(songs.length ? [{ kind: 'head' as const, label: 'Titres' }, ...songs.map((id) => ({ kind: 'song' as const, id }))] : []),
+      ]
+    : items.map((c) => ({ kind: 'col' as const, c }));
+  const cur = currentTrack();
+  const showGrid = grid && !searching;
 
   const newPlaylist = () =>
     openPrompt('Nom de la playlist', 'Créer', (name) => {
@@ -117,19 +136,28 @@ export default function Library() {
         </View>
       </View>
 
+      {(lib.trackOrder.length > 0 || lib.playlists.length > 0) && (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
+          <FilterBar value={q} onChange={setQ} placeholder="Chercher dans ta bibliothèque" />
+        </View>
+      )}
+
       {!lib.trackOrder.length && !lib.playlists.length ? (
         <EmptyState icon="library-outline" title="Ta bibliothèque est vide" text="Importe des sons ou colle un lien avec le +." action={<ImportButton />} />
       ) : (
         <FlatList
-          key={`${grid ? 'grid' : 'list'}-${filter}-${sort}`}
-          data={items}
-          numColumns={grid ? 2 : 1}
-          columnWrapperStyle={grid ? { gap: 12 } : undefined}
-          keyExtractor={(c) => c.id}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: BOTTOM_SPACE, gap: grid ? 16 : 0 }}
-          ListHeaderComponent={filter === 'all' || filter === 'playlists' ? <PinnedRow lib={lib} /> : undefined}
+          key={`${showGrid ? 'grid' : 'list'}-${filter}-${sort}`}
+          data={rows}
+          numColumns={showGrid ? 2 : 1}
+          columnWrapperStyle={showGrid ? { gap: 12 } : undefined}
+          keyExtractor={(r) => (r.kind === 'col' ? r.c.id : r.kind === 'song' ? 's:' + r.id : 'h:' + r.label)}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: BOTTOM_SPACE, gap: showGrid ? 16 : 0 }}
+          ListHeaderComponent={!searching && (filter === 'all' || filter === 'playlists') ? <PinnedRow lib={lib} /> : undefined}
+          ListEmptyComponent={searching ? <Text style={s.none}>Rien pour « {q.trim()} » dans ta bibliothèque.</Text> : undefined}
           ListFooterComponent={
-            grid ? undefined : (
+            showGrid || searching ? undefined : (
               <PressableScale style={s.row} onPress={newPlaylist}>
                 <View style={s.plus}>
                   <Ionicons name="add" size={30} color={C.text} />
@@ -138,10 +166,16 @@ export default function Library() {
               </PressableScale>
             )
           }
-          renderItem={({ item: c, index }) => {
+          renderItem={({ item: r, index }) => {
+            if (r.kind === 'head') return <Text style={s.section}>{r.label}</Text>;
+            if (r.kind === 'song') {
+              const t = lib.tracks[r.id];
+              return <TrackRow track={t} active={cur?.id === t.id} liked={lib.liked.includes(t.id)} onPress={() => playList(songs, songs.indexOf(r.id))} />;
+            }
+            const c = r.c;
             const round = c.kind === 'artist';
             const active = player.sourceId === c.id && engine.playing;
-            if (grid) {
+            if (showGrid) {
               return (
                 <FadeIn index={index}>
                 <PressableScale style={{ width: cell }} onPress={() => open(c.id)} onLongPress={() => c.kind === 'playlist' && removePl(c)}>
@@ -203,5 +237,7 @@ const s = themed(() => ({
   title: { color: C.text, fontSize: 16, fontWeight: '600' },
   sub: { color: C.sub, fontSize: 13 },
   play: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', marginRight: 4 },
+  none: { color: C.sub, textAlign: 'center', marginTop: 30 },
+  section: { color: C.text, fontSize: 18, fontWeight: '800', marginTop: 18, marginBottom: 4 },
   plus: { width: 64, height: 64, borderRadius: 8, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
 }));

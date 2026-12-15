@@ -915,11 +915,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Search relay for the app's web preview only (browsers can't call YouTube directly). Fixed targets.
-    const ym = u.pathname.match(/^\/api\/yt\/(music|web|music-browse)$/);
+    const ym = u.pathname.match(/^\/api\/yt\/(music|web|music-browse|music-next)$/);
     if (ym && req.method === 'POST') {
       const target = {
         music: 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false',
         'music-browse': 'https://music.youtube.com/youtubei/v1/browse?prettyPrint=false',
+        'music-next': 'https://music.youtube.com/youtubei/v1/next?prettyPrint=false',
         web: 'https://www.youtube.com/youtubei/v1/search?prettyPrint=false',
       }[ym[1]];
       const body = await readBody(req);

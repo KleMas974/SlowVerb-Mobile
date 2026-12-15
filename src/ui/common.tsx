@@ -1,6 +1,6 @@
 // Small shared building blocks for the screens.
 import { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, Text, View, GestureResponderEvent } from 'react-native';
+import { ActivityIndicator, Pressable, Text, TextInput, View, GestureResponderEvent } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, themed } from './theme';
 import { FadeIn, PressableScale } from './motion';
@@ -8,6 +8,39 @@ import { runImport, useImportState } from './useImport';
 
 // Room for the floating mini player + tab bar.
 export const BOTTOM_SPACE = 170;
+
+const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/** Every typed word appears somewhere in `text` (accents and case ignored). */
+export function matches(q: string, text: string) {
+  const words = fold(q.trim()).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const t = fold(text);
+  return words.every((w) => t.includes(w));
+}
+
+/** Small search field that filters as she types. */
+export function FilterBar({ value, onChange, placeholder }: { value: string; onChange: (s: string) => void; placeholder: string }) {
+  return (
+    <View style={s.filter}>
+      <Ionicons name="search" size={17} color={C.sub} />
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        placeholder={placeholder}
+        placeholderTextColor={C.sub}
+        style={s.filterInput}
+        autoCorrect={false}
+        autoCapitalize="none"
+        returnKeyType="search"
+      />
+      {!!value && (
+        <Pressable onPress={() => onChange('')} hitSlop={10}>
+          <Ionicons name="close-circle" size={18} color={C.sub} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
 
 export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
@@ -88,4 +121,6 @@ const s = themed(() => ({
   empty: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 24, gap: 10 },
   emptyTitle: { color: C.text, fontSize: 19, fontWeight: '800', textAlign: 'center' },
   emptyText: { color: C.sub, textAlign: 'center', marginBottom: 12, lineHeight: 20 },
+  filter: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.cardHi, borderRadius: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: C.line },
+  filterInput: { flex: 1, paddingVertical: 9, fontSize: 15, color: C.text },
 }));

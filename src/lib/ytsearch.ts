@@ -10,10 +10,11 @@ export type YtResult = { id: string; title: string; artist: string; album: strin
 const SONGS = 'EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ=='; // YouTube Music "Titres" filter
 const VIDEOS = 'EgIQAQ=='; // YouTube "Vidéos" filter
 
-async function call(kind: 'music' | 'web' | 'music-browse', body: object, signal?: AbortSignal) {
+async function call(kind: 'music' | 'web' | 'music-browse' | 'music-next', body: object, signal?: AbortSignal) {
   const direct = {
     music: 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false',
     'music-browse': 'https://music.youtube.com/youtubei/v1/browse?prettyPrint=false',
+    'music-next': 'https://music.youtube.com/youtubei/v1/next?prettyPrint=false',
     web: 'https://www.youtube.com/youtubei/v1/search?prettyPrint=false',
   }[kind];
   const url = Platform.OS === 'web' ? `http://${getLibrary().pc?.address ?? 'localhost:47800'}/api/yt/${kind}` : direct;
@@ -56,6 +57,23 @@ export async function searchSongs(q: string, signal?: AbortSignal): Promise<YtRe
     .slice(0, 15);
 }
 
+/** "The Weeknd - Blinding Lights (Official Video)" by "TheWeekndVEVO" → title "Blinding Lights", artist "The Weeknd". */
+export function cleanVideo(rawTitle: string, channel: string) {
+  let title = rawTitle;
+  let artist = channel.replace(/\s*-\s*Topic$/i, '').replace(/VEVO$/i, '').replace(/\s*(official|officiel)$/i, '').trim();
+  const m = title.match(/^(.+?)\s+[-–—|]\s+(.+)$/);
+  if (m) {
+    artist = m[1].trim();
+    title = m[2];
+  }
+  title = title
+    .replace(/\s*[([](official|officiel|clip|lyrics?|paroles|audio|video|vidéo|visualizer|hd|4k|mv)[^)\]]*[)\]]/gi, '')
+    .replace(/\s*\|.*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { title: title || rawTitle, artist };
+}
+
 export async function searchVideos(q: string, signal?: AbortSignal): Promise<YtResult[]> {
   const j = await call('web', { context: { client: { clientName: 'WEB', clientVersion: '2.20250101.01.00', hl: 'fr', gl: 'FR' } }, query: q, params: VIDEOS }, signal);
   return collect(j, 'videoRenderer')
@@ -63,8 +81,7 @@ export async function searchVideos(q: string, signal?: AbortSignal): Promise<YtR
       v.videoId && v.lengthText
         ? {
             id: v.videoId,
-            title: v.title?.runs?.map((x: any) => x.text).join('') ?? '',
-            artist: v.ownerText?.runs?.[0]?.text ?? '',
+            ...cleanVideo(v.title?.runs?.map((x: any) => x.text).join('') ?? '', v.ownerText?.runs?.[0]?.text ?? ''),
             album: '',
             duration: v.lengthText?.simpleText ?? '',
             thumb: v.thumbnail?.thumbnails?.at(-1)?.url,
@@ -73,7 +90,7 @@ export async function searchVideos(q: string, signal?: AbortSignal): Promise<YtR
         : null,
     )
     .filter((x): x is YtResult => !!x)
-    .slice(0, 10);
+    .slice(0, 20);
 }
 
 export const linkFor = (r: YtResult) => (r.kind === 'song' ? `https://music.youtube.com/watch?v=${r.id}` : `https://www.youtube.com/watch?v=${r.id}`);
@@ -189,3 +206,26 @@ export async function listSongs(browseId: string, signal?: AbortSignal): Promise
 }
 
 export const albumLink = (a: YtAlbum) => `https://music.youtube.com/playlist?list=${a.list}`;
+
+// ---------- radio ----------
+/** YouTube Music's radio for a song: ~50 similar songs (the first one is the song itself). */
+export async function radioFor(videoId: string, signal?: AbortSignal): Promise<YtResult[]> {
+  const j = await call('music-next', { context: MUSIC_CTX, videoId, playlistId: 'RDAMVM' + videoId, isAudioOnly: true }, signal);
+  return collect(j, 'playlistPanelVideoRenderer')
+    .map((v): YtResult | null => {
+      if (!v.videoId) return null;
+      const by = text(v.longBylineText).split(' • ');
+      const c = cleanVideo(text(v.title), by[0] ?? '');
+      const isMusic = /googleusercontent/.test(v.thumbnail?.thumbnails?.at(-1)?.url ?? '');
+      return {
+        id: v.videoId,
+        title: c.title,
+        artist: (by[0] ?? c.artist).replace(/ et /g, ', '),
+        album: isMusic && by.length > 2 ? by[1] : '',
+        duration: text(v.lengthText),
+        thumb: isMusic ? big(v.thumbnail?.thumbnails?.at(-1)?.url) : `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
+        kind: 'song',
+      };
+    })
+    .filter((x): x is YtResult => !!x);
+}

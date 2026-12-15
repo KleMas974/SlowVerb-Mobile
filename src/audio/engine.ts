@@ -60,6 +60,12 @@ class SlowVerbEngine {
   private streamPosAt = 0;
   private streamWait: { token: number; resolve: () => void; reject: (e: Error) => void } | null = null;
 
+  // ----- Crossfade: the ending song keeps playing in the background, fading out, while the next one fades in.
+  fading: { uri: string; id: number } | null = null; // a stream still fading out (<StreamHost> keeps it alive)
+  private out: { handle?: AudioTagHandle | null; gate?: GainNode | null; source?: AudioBufferSourceNode | null; timer?: ReturnType<typeof setTimeout> } | null = null;
+  private fadeInSecs = 0;
+  private fadeInUntil = 0;
+
   fx: FxParams = { ...DEFAULT_FX };
   track: Track | null = null;
   playing = false;
@@ -342,11 +348,112 @@ class SlowVerbEngine {
     }
   }
 
+  /** Can the song playing now hand over to the next one with a fade? */
+  canCrossfade() {
+    return this.playing && !this.loading && !this.upgrading && (this.streaming ? !!this.streamHandle && !!this.stream : !!this.source && !!this.gate);
+  }
+
+  /** The current song keeps going in the background and fades out over `secs`; the next one will fade in. */
+  beginCrossfade(secs: number) {
+    if (!this.canCrossfade() || !this.ctx) return false;
+    this.finishFade();
+    const c = this.ctx;
+    const end = c.currentTime + secs;
+    if (this.streaming) {
+      const handle = this.streamHandle!;
+      const gate = this.streamGate;
+      this.fading = this.stream;
+      this.out = { handle, gate };
+      if (gate) {
+        gate.gain.setValueAtTime(gate.gain.value, c.currentTime);
+        gate.gain.linearRampToValueAtTime(0, end);
+      } else this.fadeHandle(handle, this.master, 0, secs);
+      // Detach it: loading the next song must not stop it.
+      this.streamHandle = null;
+      this.streamGate = null;
+      this.stream = null;
+      this.streaming = false;
+      this.streamRouted = false;
+      this.streamWait = null;
+    } else {
+      const source = this.source!;
+      const gate = this.gate!;
+      this.source = null; // its "ended" is no longer the live song's
+      this.gate = null;
+      this.out = { source, gate };
+      gate.gain.setValueAtTime(gate.gain.value, c.currentTime);
+      gate.gain.linearRampToValueAtTime(0, end);
+    }
+    this.playing = false;
+    this.fadeInSecs = secs;
+    this.fadeInUntil = Date.now() + 20000;
+    const out = this.out;
+    out.timer = setTimeout(() => this.out === out && this.finishFade(), secs * 1000 + 200);
+    this.emit();
+    return true;
+  }
+
+  /** Silence and let go of the song that was fading out. */
+  private finishFade() {
+    const o = this.out;
+    if (!o) return;
+    this.out = null;
+    clearTimeout(o.timer);
+    try {
+      o.handle?.pause();
+    } catch {}
+    try {
+      if (o.gate) {
+        o.gate.gain.value = 0;
+        o.gate.disconnect();
+      }
+    } catch {}
+    try {
+      o.source?.stop();
+      o.source?.disconnect();
+    } catch {}
+    if (this.fading) {
+      this.fading = null;
+      this.emit();
+    }
+  }
+
+  /** Next song after a crossfade: its gate starts silent and rises. */
+  private fadeIn(gate: GainNode) {
+    if (!this.ctx || Date.now() > this.fadeInUntil) return;
+    const now = this.ctx.currentTime;
+    gate.gain.setValueAtTime(0, now);
+    gate.gain.linearRampToValueAtTime(1, now + this.fadeInSecs);
+    this.fadeInUntil = 0;
+  }
+
+  /** Volume ramp for a stream that isn't routed through the chain (it has its own volume). */
+  private fadeHandle(h: AudioTagHandle, from: number, to: number, secs: number) {
+    const steps = Math.max(1, Math.round(secs * 20));
+    let k = 0;
+    const tick = () => {
+      k++;
+      try {
+        h.setVolume(from + ((to - from) * k) / steps);
+      } catch {
+        return;
+      }
+      if (k < steps) setTimeout(tick, (secs * 1000) / steps);
+    };
+    try {
+      h.setVolume(from);
+    } catch {}
+    setTimeout(tick, (secs * 1000) / steps);
+  }
+
   async play() {
     if (this.streaming) {
       if (!this.streamHandle || this.playing) return;
       await this.resumeContext();
       if (this.streamDur && this.streamPos >= this.streamDur - 0.3) this.seek(0);
+      if (this.streamGate) this.fadeIn(this.streamGate);
+      else if (Date.now() < this.fadeInUntil) this.fadeHandle(this.streamHandle, 0, this.master, this.fadeInSecs);
+      this.fadeInUntil = 0;
       this.streamHandle.play();
       this.streamPosAt = Date.now() / 1000;
       this.playing = true;
@@ -474,6 +581,7 @@ class SlowVerbEngine {
     const gate = c.createGain();
     src.connect(gate);
     gate.connect(this.n.bass);
+    this.fadeIn(gate);
     this.gate = gate;
     this.source = src;
     this.sourceCorrected = corrected;

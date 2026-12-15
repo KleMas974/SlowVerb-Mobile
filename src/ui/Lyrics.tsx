@@ -1,10 +1,11 @@
 // Lyrics card in the player (current line, karaoke style) + the hook that loads them.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { engine } from '../audio/engine';
-import { currentLine, fetchLyrics, Lyrics } from '../lib/lyrics';
+import { fetchLyrics, Lyrics } from '../lib/lyrics';
+import { buildRows, KaraokeText, rowAt, rowProgress } from './Karaoke';
 import { Track } from '../lib/library';
 import { FadeIn, PressableScale } from './motion';
 import { C, mix, themed } from './theme';
@@ -29,8 +30,11 @@ export function useLyrics(t?: Track | null) {
 export function LyricsCard({ track, color }: { track: Track; color: string }) {
   const { lyrics, loading, error } = useLyrics(track);
   const bg = mix(color, '#000000', 0.35);
-  const lines = lyrics?.synced;
-  const i = lines ? currentLine(lines, engine.position) : -1;
+  const rows = useMemo(() => (lyrics?.synced?.length ? buildRows(lyrics.synced, track.duration) : []), [lyrics, track.duration]);
+  const pos = engine.position;
+  const i = rowAt(rows, pos);
+  const cur = rows[i];
+  const upcoming = rows.slice(i + 1).filter((r) => r.kind === 'line').slice(0, 2);
   return (
     <PressableScale scaleTo={0.98} style={[s.card, { backgroundColor: bg }]} onPress={() => lyrics && router.push('/lyrics')} disabled={!lyrics}>
       <View style={s.head}>
@@ -41,12 +45,16 @@ export function LyricsCard({ track, color }: { track: Track; color: string }) {
         <ActivityIndicator color={C.text} style={{ marginVertical: 18 }} />
       ) : !lyrics ? (
         <Text style={s.none}>{error ? 'Pas de connexion pour chercher les paroles.' : 'Paroles introuvables pour ce son.'}</Text>
-      ) : lines?.length ? (
+      ) : rows.length ? (
         <FadeIn key={i} from={8}>
-          <Text style={s.now}>{i >= 0 ? lines[i].text || '♪' : '♪'}</Text>
-          {lines.slice(i + 1, i + 3).map((l, k) => (
+          {cur?.kind === 'line' ? (
+            <KaraokeText words={cur.words} progress={Math.round(rowProgress(cur, pos) * 40) / 40} glow={mix(color, '#ffffff', 0.55)} style={s.now} />
+          ) : (
+            <Text style={s.now}>{'● ● ●'}</Text>
+          )}
+          {upcoming.map((r, k) => (
             <Text key={k} style={[s.next, { opacity: 0.55 - k * 0.2 }]} numberOfLines={2}>
-              {l.text || '♪'}
+              {r.kind === 'line' ? r.text : ''}
             </Text>
           ))}
         </FadeIn>

@@ -81,6 +81,22 @@ function closeCurrentPlay(ended = false) {
   if (t && counted) finishPlay(t.id, ended ? engine.duration : Math.max(furthest, engine.position));
 }
 
+// ---------- crossfade ----------
+// A little before the end, the next song starts and the two overlap (one fades out, the other in).
+setInterval(() => {
+  const xf = getLibrary().crossfade ?? 2;
+  if (!xf || !engine.canCrossfade() || s.repeat === 'one') return;
+  const dur = engine.duration;
+  if (!dur || dur < 20) return;
+  const left = (dur - engine.position) / (engine.fx.speed || 1);
+  if (left > xf || left < 0.4) return;
+  if (s.index + 1 >= s.queue.length && s.repeat !== 'all') return; // last song: just let it end
+  closeCurrentPlay(true);
+  if (!engine.beginCrossfade(left)) return;
+  counted = false; // already saved above
+  next(true);
+}, 150);
+
 // ---------- loading ----------
 async function loadIndex(i: number, autoplay = true) {
   const id = s.queue[i];
@@ -105,6 +121,7 @@ async function loadIndex(i: number, autoplay = true) {
     }
     if (s.queue[s.index] !== id) return; // she skipped to another song meanwhile
     prefetchNext(i);
+    radioCheck(i);
     const info = { uri: uri || trackUri(ready), title: ready.title, artist: ready.artist, album: ready.album, artwork: artUri(ready) };
     let ok = false;
     if (canStream(info.uri)) {
@@ -197,6 +214,33 @@ export function toggleShuffle() {
 
 export function cycleRepeat() {
   update({ repeat: s.repeat === 'off' ? 'all' : s.repeat === 'all' ? 'one' : 'off' });
+}
+
+// ---------- radio ----------
+let radioMore: ((lastId: string) => Promise<void>) | null = null;
+let radioAsking = false;
+/** The radio: `seed` keeps playing (or starts), followed by `ids`. `more` is asked when the queue runs low. */
+export function radioQueue(seed: string, ids: string[], more: (lastId: string) => Promise<void>) {
+  radioMore = more;
+  const queue = [seed, ...ids.filter((x) => x !== seed)];
+  original = queue;
+  if (s.queue[s.index] === seed && engine.track) return update({ queue, index: 0, sourceId: 'radio:' + seed, shuffle: false });
+  update({ queue, sourceId: 'radio:' + seed, shuffle: false });
+  loadIndex(0);
+}
+export function extendQueue(ids: string[]) {
+  const fresh = ids.filter((x) => !s.queue.includes(x));
+  if (fresh.length) {
+    original = [...original, ...fresh];
+    update({ queue: [...s.queue, ...fresh] });
+  }
+}
+function radioCheck(i: number) {
+  if (!radioMore || radioAsking || !s.sourceId?.startsWith('radio:') || s.queue.length - i > 4) return;
+  radioAsking = true;
+  radioMore(s.queue[s.queue.length - 1])
+    .catch((e) => console.warn('radio', e))
+    .finally(() => (radioAsking = false));
 }
 
 /** Insert right after the current song. */

@@ -33,6 +33,7 @@ import { TrackCover } from './Cover';
 import { C, themed } from './theme';
 import { isFromPC, isStreamedFromPC, removeFromPhone, switchVersion } from '../lib/pc';
 import { searchSongs, YtResult } from '../lib/ytsearch';
+import { startRadio } from '../lib/radio';
 import { runPhoneDownload, runSend, toast } from './useImport';
 import { otherPhones, Phone } from '../lib/sync';
 
@@ -134,6 +135,15 @@ function TrackMenu({ trackId, playlistId }: { trackId: string; playlistId?: stri
       </View>
       <Row icon={liked ? 'heart' : 'heart-outline'} label={liked ? 'Retirer des titres likés' : 'Ajouter aux titres likés'} onPress={() => (!liked && burstHearts(), toggleLike(trackId), close())} />
       <Row icon="add-circle-outline" label="Ajouter à une playlist" onPress={() => setSheet({ kind: 'addTo', trackIds: [trackId] })} />
+      <Row
+        icon="radio-outline"
+        label="Lancer la radio (sons similaires)"
+        onPress={() => {
+          close();
+          toast('📻 Radio en préparation…');
+          startRadio(t).then((n) => toast(`📻 Radio lancée : ${n} sons similaires`), (e) => toast(String(e?.message ?? e)));
+        }}
+      />
       <Row icon="play-skip-forward-outline" label="Lire ensuite" onPress={() => (playNext(trackId), close())} />
       <Row icon="list-outline" label="Ajouter à la file d'attente" onPress={() => (addToQueue(trackId), close())} />
       {currentTrack()?.id === trackId && !jamOn && <Row icon="headset-outline" label="Lancer un Jam (écouter ensemble)" onPress={() => (close(), startJam().then(() => toast('🎧 Jam lancé : l’autre iPhone peut te rejoindre'), (e) => toast(String(e?.message ?? e))))} />}

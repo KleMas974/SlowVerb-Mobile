@@ -5,7 +5,7 @@ import { ActivityIndicator, Pressable, ScrollView, Switch, Text, TextInput, View
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { removePendingLink, setInstantPlay, setKeepOnPhone, setPC, useLibrary } from '../lib/library';
+import { removePendingLink, setCrossfade, setInstantPlay, setKeepOnPhone, setPC, useLibrary } from '../lib/library';
 import { connectPC, findPC, PCInfo } from '../lib/pc';
 import { backupNow, BackupInfo, listBackups, restoreBackup } from '../lib/sync';
 import { openConfirm } from '../ui/Sheets';
@@ -168,6 +168,25 @@ export default function PCScreen() {
             <Switch
               value={lib.instantPlay !== false}
               onValueChange={setInstantPlay}
+              trackColor={{ true: C.accent, false: C.cardHi }}
+              thumbColor="#fff"
+            />
+          </View>
+        </View>
+
+        <View style={s.card}>
+          <View style={s.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.title}>Fondu enchaîné</Text>
+              <Text style={s.sub}>
+                {(lib.crossfade ?? 2) > 0
+                  ? 'Activé : les 2 dernières secondes d’un son se mélangent avec le début du suivant, sans blanc.'
+                  : 'Désactivé : chaque son va jusqu’au bout, puis le suivant démarre.'}
+              </Text>
+            </View>
+            <Switch
+              value={(lib.crossfade ?? 2) > 0}
+              onValueChange={(on) => setCrossfade(on ? 2 : 0)}
               trackColor={{ true: C.accent, false: C.cardHi }}
               thumbColor="#fff"
             />

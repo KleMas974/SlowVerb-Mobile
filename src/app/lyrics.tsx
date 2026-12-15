@@ -1,77 +1,207 @@
-// Full-screen lyrics: follow the song, tap a line to jump there.
-import { useEffect, useRef } from 'react';
-import { Overlays } from '../ui/Overlays';
-import { ScrollView, ScrollViewInstance, Text, useWindowDimensions, View } from 'react-native';
+// Full-screen lyrics, karaoke style: the line being sung lights up word by word,
+// the others fade with distance, pauses show breathing dots. Tap a line to jump there.
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, ScrollView, ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
+import { Overlays } from '../ui/Overlays';
 import { engine } from '../audio/engine';
-import { currentTrack, usePlayer } from '../audio/player';
-import { currentLine } from '../lib/lyrics';
+import { currentTrack, togglePlay, usePlayer } from '../audio/player';
+import { buildRows, Dots, KaraokeText, rowAt, rowProgress } from '../ui/Karaoke';
+import { artUri } from '../lib/importer';
 import { IconButton } from '../ui/common';
 import { useCoverColor } from '../ui/coverColor';
 import { useLyrics } from '../ui/Lyrics';
-import { PressableScale } from '../ui/motion';
-import { C, colorsFor, mix, themed } from '../ui/theme';
+import { PressableScale, useSmooth } from '../ui/motion';
+import { titleFont, useGirly } from '../ui/Girly';
+import { LinearGradient } from 'expo-linear-gradient';
+import { C, colorsFor, fmtTime, mix, themed, withAlpha } from '../ui/theme';
 import { coverSeed } from '../ui/Cover';
 import { useTicker } from '../ui/useTicker';
 
 export default function LyricsScreen() {
   usePlayer();
-  useTicker(engine.playing, 250);
+  const playing = engine.playing;
+  useTicker(playing, 90);
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const fx = useGirly();
   const t = currentTrack();
-  const color = useCoverColor(t);
-  const { lyrics } = useLyrics(t);
+  const color = useCoverColor(t) ?? (t ? colorsFor(coverSeed(t))[0] : C.accent);
+  const { lyrics, loading } = useLyrics(t);
   const scroll = useRef<ScrollViewInstance>(null);
   const ys = useRef<number[]>([]);
-  const lines = lyrics?.synced;
-  const i = lines ? currentLine(lines, engine.position) : -1;
+  const [manual, setManual] = useState(0); // she scrolled by hand: stop following for a moment
+  const rows = useMemo(() => (lyrics?.synced?.length ? buildRows(lyrics.synced, t?.duration ?? 0) : []), [lyrics, t?.duration]);
+  const pos = engine.position;
+  const i = rowAt(rows, pos);
+  const following = Date.now() >= manual;
 
   useEffect(() => {
-    if (i < 0 || ys.current[i] === undefined) return;
-    scroll.current?.scrollTo({ y: Math.max(0, ys.current[i] - height * 0.3), animated: true });
-  }, [i, height]);
+    if (i < 0 || ys.current[i] === undefined || !following) return;
+    scroll.current?.scrollTo({ y: Math.max(0, ys.current[i] - height * 0.28), animated: true });
+  }, [i, height, following]);
 
-  const bg = mix(color ?? (t ? colorsFor(coverSeed(t))[0] : C.bg), '#000000', 0.3);
+  const font = titleFont(fx);
+  const glow = mix(color, '#ffffff', 0.55);
+  const dur = engine.duration || t?.duration || 0;
+
   return (
-    <View style={{ flex: 1, backgroundColor: bg, paddingTop: insets.top + 6 }}>
-      <View style={s.top}>
-        <IconButton icon="chevron-down" size={30} onPress={() => router.back()} />
-        <View style={{ flex: 1, alignItems: 'center' }}>
-          <Text style={s.song} numberOfLines={1}>
+    <View style={{ flex: 1, backgroundColor: mix(color, '#000000', 0.72) }}>
+      {t && <Image source={{ uri: artUri(t) }} style={[StyleSheet.absoluteFill, { opacity: 0.35 }]} blurRadius={80} contentFit="cover" />}
+      <LinearGradient
+        colors={[withAlpha(mix(color, '#000000', 0.35), 0.75), withAlpha(mix(color, '#000000', 0.7), 0.85), withAlpha(mix(color, '#000000', 0.85), 0.95)]}
+        style={StyleSheet.absoluteFill}
+      />
+      <Glow color={glow} playing={playing} />
+
+      <View style={[s.top, { paddingTop: insets.top + 6 }]}>
+        <IconButton icon="chevron-down" size={30} color="#fff" onPress={() => router.back()} />
+        {t && <Image source={{ uri: artUri(t) }} style={s.thumb} contentFit="cover" />}
+        <View style={{ flex: 1 }}>
+          <Text style={[s.song, font ? { fontFamily: font } : null]} numberOfLines={1}>
             {t?.title}
           </Text>
           <Text style={s.artist} numberOfLines={1}>
             {t?.artist}
           </Text>
         </View>
-        <View style={{ width: 30 }} />
       </View>
-      <ScrollView ref={scroll} contentContainerStyle={{ padding: 24, paddingBottom: height * 0.5 }}>
-        {lines?.length
-          ? lines.map((l, k) => (
-              <PressableScale
-                key={k}
-                scaleTo={0.97}
-                onLayout={(e) => (ys.current[k] = e.nativeEvent.layout.y)}
-                onPress={() => engine.seek(l.t)}
-              >
-                <Text style={[s.line, { opacity: k === i ? 1 : k < i ? 0.45 : 0.6 }]}>{l.text || '♪'}</Text>
-              </PressableScale>
-            ))
-          : <Text style={s.line}>{lyrics?.plain ?? ''}</Text>}
+
+      <ScrollView
+        ref={scroll}
+        contentContainerStyle={{ paddingHorizontal: 26, paddingTop: height * 0.12, paddingBottom: height * 0.55 }}
+        showsVerticalScrollIndicator={false}
+        onScrollBeginDrag={() => setManual(Date.now() + 60000)}
+        onScrollEndDrag={() => setManual(Date.now() + 3500)}
+        onMomentumScrollEnd={() => setManual(Date.now() + 3500)}
+      >
+        {rows.length ? (
+          rows.map((r, k) => {
+            const state = k === i ? 'now' : k < i ? 'past' : 'next';
+            const p = k === i ? rowProgress(r, pos) : state === 'past' ? 1 : 0;
+            return (
+              <View key={k} onLayout={(e) => (ys.current[k] = e.nativeEvent.layout.y)}>
+                {r.kind === 'gap' ? (
+                  <Dots state={state} progress={Math.round(p * 30) / 30} glow={glow} />
+                ) : (
+                  <Line
+                    words={r.words}
+                    state={state}
+                    distance={Math.abs(k - i)}
+                    progress={Math.round(p * 40) / 40}
+                    glow={glow}
+                    font={font}
+                    onPress={() => {
+                      setManual(0);
+                      engine.seek(r.t);
+                    }}
+                  />
+                )}
+              </View>
+            );
+          })
+        ) : (
+          <Text style={[s.plain, font ? { fontFamily: font } : null]}>{loading ? '' : lyrics?.plain ?? 'Paroles introuvables pour ce son.'}</Text>
+        )}
         <Text style={s.credit}>Paroles : LRCLIB</Text>
       </ScrollView>
+
+      {!following && i >= 0 && (
+        <PressableScale style={[s.back, { bottom: insets.bottom + 100 }]} onPress={() => setManual(0)}>
+          <Ionicons name="locate" size={16} color="#fff" />
+          <Text style={s.backText}>Revenir au son</Text>
+        </PressableScale>
+      )}
+
+      <View style={[s.bottom, { paddingBottom: insets.bottom + 14 }]}>
+        <View style={s.bar}>
+          <View style={[s.fill, { width: `${dur ? Math.min(100, (pos / dur) * 100) : 0}%`, backgroundColor: glow }]} />
+        </View>
+        <View style={s.controls}>
+          <Text style={s.time}>{fmtTime(pos)}</Text>
+          <PressableScale style={s.play} onPress={togglePlay}>
+            <Ionicons name={playing ? 'pause' : 'play'} size={26} color="#111" style={{ marginLeft: playing ? 0 : 3 }} />
+          </PressableScale>
+          <Text style={[s.time, { textAlign: 'right' }]}>{fmtTime(dur)}</Text>
+        </View>
+      </View>
       <Overlays />
     </View>
   );
 }
 
+/** A soft light that slowly drifts behind the words (a gradient: no visible rings). */
+function Glow({ color, playing }: { color: string; playing: boolean }) {
+  const { width, height } = useWindowDimensions();
+  const [v] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(v, { toValue: 1, duration: 7000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(v, { toValue: 0, duration: 7000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    if (playing) loop.start();
+    return () => loop.stop();
+  }, [playing, v]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        left: -width * 0.3,
+        top: height * 0.12,
+        width: width * 1.6,
+        height: height * 0.5,
+        opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0.6] }),
+        transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, height * 0.08] }) }],
+      }}
+    >
+      <LinearGradient colors={['transparent', withAlpha(color, 0.28), 'transparent']} style={{ flex: 1 }} />
+    </Animated.View>
+  );
+}
+
+type LineProps = { words: string[]; state: 'past' | 'now' | 'next'; distance: number; progress: number; glow: string; font?: string; onPress: () => void };
+
+/** One line: grows when sung, words light up as they go, the rest fades with distance. */
+const Line = memo(function Line({ words, state, distance, progress, glow, font, onPress }: LineProps) {
+  const now = state === 'now';
+  const v = useSmooth(now ? 1 : 0, 420);
+  const fade = now ? 1 : Math.max(0.22, (state === 'past' ? 0.5 : 0.62) - distance * 0.07);
+  return (
+    <PressableScale scaleTo={0.97} onPress={onPress}>
+      <Animated.View
+        style={{
+          opacity: fade,
+          marginVertical: 9,
+          transformOrigin: 'left center',
+          transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }],
+        }}
+      >
+        <KaraokeText words={words} progress={now ? progress : state === 'past' ? 1 : 0} glow={now ? glow : undefined} style={[s.line, font ? { fontFamily: font } : null]} />
+      </Animated.View>
+    </PressableScale>
+  );
+});
+
 const s = themed(() => ({
-  top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 6 },
-  song: { color: C.text, fontWeight: '800', fontSize: 15 },
-  artist: { color: C.text, opacity: 0.7, fontSize: 13 },
-  line: { color: C.text, fontSize: 27, fontWeight: '800', lineHeight: 36, marginBottom: 14 },
-  credit: { color: C.text, opacity: 0.5, fontSize: 12, marginTop: 30 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: 8 },
+  thumb: { width: 42, height: 42, borderRadius: 8 },
+  song: { color: '#fff', fontWeight: '800', fontSize: 16 },
+  artist: { color: 'rgba(255,255,255,0.7)', fontSize: 13, marginTop: 1 },
+  line: { fontSize: 30, fontWeight: '800', lineHeight: 39, letterSpacing: -0.3 },
+  plain: { color: '#fff', fontSize: 22, fontWeight: '700', lineHeight: 32 },
+  credit: { color: 'rgba(255,255,255,0.45)', fontSize: 12, marginTop: 34 },
+  back: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20 },
+  backText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  bottom: { paddingHorizontal: 22, paddingTop: 10 },
+  bar: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.22)', overflow: 'hidden' },
+  fill: { height: 4, borderRadius: 2 },
+  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
+  time: { color: 'rgba(255,255,255,0.75)', fontSize: 12, width: 50, fontVariant: ['tabular-nums'] },
+  play: { width: 54, height: 54, borderRadius: 27, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
 }));

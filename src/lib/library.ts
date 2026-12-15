@@ -43,6 +43,7 @@ type State = {
   plays: Play[];
   pc?: { address: string; name: string }; // the home PC that downloads links (SlowVerb PC)
   pendingLinks?: string[]; // links pasted while the PC was unreachable
+  crossfade?: number; // seconds of fade between two songs (0 = off, default 2)
   instantPlay?: boolean; // songs from the PC play while they arrive (default) instead of after the whole download
   keepOnPhone?: boolean; // links: copy songs onto the phone, or only stream them from the PC (default, saves space)
   theme?: ThemeSettings;
@@ -217,6 +218,10 @@ export function setPC(pc: State['pc']) {
   set({ ...state, pc });
 }
 
+export function setCrossfade(crossfade: number) {
+  set({ ...state, crossfade });
+}
+
 export function setInstantPlay(instantPlay: boolean) {
   set({ ...state, instantPlay });
 }
@@ -308,5 +313,5 @@ export function patchTrack(id: string, patch: Partial<Track>) {
 
 /** Replace the whole library with a backup (keeps this phone's PC settings). */
 export function restoreState(backup: State) {
-  set({ ...EMPTY, ...backup, version: 1, pc: state.pc, keepOnPhone: state.keepOnPhone, instantPlay: state.instantPlay, pendingLinks: state.pendingLinks });
+  set({ ...EMPTY, ...backup, version: 1, pc: state.pc, keepOnPhone: state.keepOnPhone, instantPlay: state.instantPlay, crossfade: state.crossfade, pendingLinks: state.pendingLinks });
 }

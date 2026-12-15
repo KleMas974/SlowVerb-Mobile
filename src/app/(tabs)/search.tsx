@@ -76,8 +76,8 @@ export default function Search() {
         if (ctl.signal.aborted) return;
         setYtArtists(c.status === 'fulfilled' ? c.value.slice(0, 2) : []);
         setSongs(a.status === 'fulfilled' ? a.value : []);
-        // The top song is very likely the one she wants: the PC starts fetching it now.
-        const top = a.status === 'fulfilled' ? a.value[0] : undefined;
+        // The top result is very likely the one she wants: the PC starts fetching it now.
+        const top = b.status === 'fulfilled' && b.value[0] ? b.value[0] : a.status === 'fulfilled' ? a.value[0] : undefined;
         // Only once she stopped typing for a moment, so we don't fetch half-typed searches.
         if (top && !getLibrary().tracks[libId(top)]) setTimeout(() => !ctl.signal.aborted && prefetchOnPC(linkFor(top)), 1500);
         setVideos(b.status === 'fulfilled' ? b.value : []);
@@ -108,9 +108,10 @@ export default function Search() {
     if (!q.trim()) return [];
     if (looksLikeLink(q)) return [{ type: 'link' }];
     const out = [...items];
-    if (ytArtists.length) out.push({ type: 'header', label: 'Artistes · YouTube Music' }, ...ytArtists.map((a) => ({ type: 'artist' as const, a })));
-    if (songs.length) out.push({ type: 'header', label: 'Titres · YouTube Music' }, ...songs.map((r) => ({ type: 'yt' as const, r })));
-    if (videos.length) out.push({ type: 'header', label: 'Vidéos · YouTube' }, ...videos.map((r) => ({ type: 'yt' as const, r })));
+    // YouTube first (what she knows), then the clean audio versions and artists from YouTube Music.
+    if (videos.length) out.push({ type: 'header', label: 'YouTube' }, ...videos.map((r) => ({ type: 'yt' as const, r })));
+    if (songs.length) out.push({ type: 'header', label: 'Titres audio · YouTube Music' }, ...songs.slice(0, 8).map((r) => ({ type: 'yt' as const, r })));
+    if (ytArtists.length) out.push({ type: 'header', label: 'Artistes' }, ...ytArtists.map((a) => ({ type: 'artist' as const, a })));
     return out;
   }, [items, songs, videos, ytArtists, q]);
 
