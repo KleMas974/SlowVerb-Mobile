@@ -362,6 +362,34 @@ function listBackups() {
   }).filter(Boolean).sort((a, b) => b.at - a.at);
 }
 
+// ---------- instant import: list a link's songs now, download each one only when it's played ----------
+const ytThumb = (u) => { const id = u && ytIdOf(u); return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null; };
+async function resolveForPhone(url) {
+  const r = await resolveLink(url);
+  return {
+    kind: r.kind, title: r.title, cover: r.cover || null,
+    entries: r.entries.map((e) => ({
+      entry: { key: e.key, url: e.url, meta: e.meta },
+      title: e.meta?.title || e.info?.title || '',
+      artist: e.meta?.artist || e.info?.artist || e.info?.uploader || '',
+      album: e.meta?.album || '',
+      duration: e.meta?.duration || e.info?.duration || 0,
+      art: e.meta?.art || ytThumb(e.url),
+    })),
+  };
+}
+const fetching = new Map(); // same song asked twice at once → one download
+function fetchOne(entry) {
+  const k = JSON.stringify([entry.key, entry.url, entry.meta?.title, entry.meta?.artist]);
+  if (!fetching.has(k)) fetching.set(k, downloadSong(entry).finally(() => fetching.delete(k)));
+  return fetching.get(k);
+}
+const songForPhone = (song) => ({
+  key: song.file.replace(/\.(mp3|m4a)$/, ''), audio: `/files/${encodeURIComponent(song.file)}`,
+  art: song.art ? `/files/${encodeURIComponent(song.art)}` : null,
+  title: song.title, artist: song.artist, album: song.album, duration: song.duration,
+});
+
 // ---------- jobs ----------
 const jobs = new Map();
 function newJob(url) {
@@ -448,6 +476,16 @@ const server = http.createServer(async (req, res) => {
   try {
     if (u.pathname === '/api/ping') {
       return send(res, 200, { app: 'slowverb-pc', version: VERSION, name: os.hostname(), songs: Object.keys(index.songs).length });
+    }
+    if (u.pathname === '/api/resolve' && req.method === 'POST') {
+      const { url } = await readBody(req);
+      if (typeof url !== 'string' || !/^https?:\/\/[^\s]+$/i.test(url.trim())) return send(res, 400, { error: 'Lien invalide' });
+      try { return send(res, 200, await resolveForPhone(url.trim())); } catch (e) { return send(res, 502, { error: e.message }); }
+    }
+    if (u.pathname === '/api/fetch' && req.method === 'POST') {
+      const { entry } = await readBody(req);
+      if (!entry || (typeof entry.url !== 'string' && !entry.meta)) return send(res, 400, { error: 'Son inconnu' });
+      try { return send(res, 200, songForPhone(await fetchOne(entry))); } catch (e) { return send(res, 502, { error: e.message }); }
     }
     if (u.pathname === '/api/jobs' && req.method === 'POST') {
       const { url } = await readBody(req);

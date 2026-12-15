@@ -118,6 +118,23 @@ class SlowVerbEngine {
     return c;
   }
 
+  /** Show 'chargement…' (and the song's name) while the PC is still fetching it. */
+  showLoading(track: Track) {
+    ++this.loadToken; // an older load() finishing now must not take over
+    this.stopSource();
+    this.playing = false;
+    this.buffer = null;
+    this.track = track;
+    this.loading = true;
+    this.emit();
+  }
+
+  clearLoading() {
+    if (!this.loading) return;
+    this.loading = false;
+    this.emit();
+  }
+
   /** Resolves true when this track is ready, false if a newer load() replaced it. */
   async load(track: Track): Promise<boolean> {
     const c = this.ensureContext();

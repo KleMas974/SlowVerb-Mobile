@@ -23,7 +23,7 @@ export function trackUri(t: Track) {
 
 export function artUri(t?: Track | null) {
   if (!t?.art) return undefined;
-  if (t.source === 'pc') return fromPC(t.art);
+  if (t.source === 'pc') return /^https?:/.test(t.art) ? t.art : fromPC(t.art);
   if (Platform.OS === 'web' || isOnline(t)) return t.art;
   return new File(artDir(), t.art).uri;
 }

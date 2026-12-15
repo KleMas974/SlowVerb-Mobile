@@ -12,12 +12,13 @@ export type Track = {
   file: string; // native: file name inside <documents>/music ; web: blob/http URL
   art?: string; // native: file name inside <documents>/art ; web: data URL ; online: https URL
   addedAt: number;
-  source?: 'local' | 'audius' | 'web' | 'pc'; // undefined = local ; web = streamed from a pasted link ; pc = streamed from SlowVerb PC (file = /files/… path)
+  source?: 'local' | 'audius' | 'web' | 'pc' | 'lazy'; // undefined = local ; web = streamed from a pasted link ; pc = streamed from SlowVerb PC (file = /files/… path)
   color?: string; // dominant cover color, computed once ('' = none found)
   upKey?: string; // key of the copy saved on the PC (local imports, for backup / sending)
+  lazy?: unknown; // lazy = listed from an imported playlist, the PC downloads it the first time it's played
 };
 
-export const isOnline = (t?: Track | null) => t?.source === 'audius' || t?.source === 'web' || t?.source === 'pc';
+export const isOnline = (t?: Track | null) => t?.source === 'audius' || t?.source === 'web' || t?.source === 'pc' || t?.source === 'lazy';
 
 export type Playlist = {
   id: string;

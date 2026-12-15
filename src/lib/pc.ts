@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 import * as Network from 'expo-network';
 import { File } from 'expo-file-system';
 import { artDir, deleteTrackFiles, saveDownloadedTrack } from './importer';
-import { addToLibrary, addToPlaylist, addTracks, createPlaylist, getLibrary, reorderPlaylist, setPlaylistImage, replaceTrack, setPC, Track, UNKNOWN_ALBUM } from './library';
+import { addToLibrary, addToPlaylist, addTracks, createPlaylist, getLibrary, reorderPlaylist, setPlaylistImage, replaceTrack, setPC, Track, UNKNOWN_ALBUM, UNKNOWN_ARTIST } from './library';
 
 export const PC_PORT = 47800;
 
@@ -108,6 +108,69 @@ export async function savePCItem(base: string, it: PCItem): Promise<string> {
     addTracks([t]);
   }
   return id;
+}
+
+// ---------- instant import (streaming mode) ----------
+type Resolved = { kind: string; title: string; cover: string | null; entries: { entry: { key?: string; url?: string }; title: string; artist: string; album: string; duration: number; art: string | null }[] };
+
+/** Lists a playlist / album right away (names, covers); each song is only downloaded by the PC
+ *  the first time it's played. Returns null for a single song (that one is fetched at once). */
+export async function importInstant(pc: PCInfo, link: string, onProgress?: Progress): Promise<{ added: number; title: string } | null> {
+  onProgress?.(0, 0, 'Le PC lit la playlist…');
+  const r = await fetchTimeout(`http://${pc.address}/api/resolve`, 90000, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: link }),
+  });
+  const res = (await r.json()) as Resolved & { error?: string };
+  if (!r.ok) throw new Error(res.error || 'Le PC n\'a pas pu lire le lien');
+  if (res.kind === 'track' || !res.entries.length) return null;
+  const lib = getLibrary();
+  const ids: string[] = [];
+  const fresh: Track[] = [];
+  const now = Date.now();
+  res.entries.forEach((e, i) => {
+    const id = `lz:${e.entry.key || e.entry.url}`;
+    ids.push(id);
+    if (!lib.tracks[id] && !fresh.some((t) => t.id === id)) {
+      fresh.push({
+        id, title: e.title || 'Sans titre', artist: e.artist || UNKNOWN_ARTIST, album: e.album || UNKNOWN_ALBUM, duration: e.duration || 0,
+        file: '', art: e.art ?? undefined, addedAt: now - i, source: 'lazy', lazy: e.entry,
+      });
+    }
+  });
+  if (fresh.length) addTracks(fresh);
+  ids.forEach((id) => addToLibrary(id));
+  if (res.kind === 'playlist' || res.kind === 'album') {
+    const name = res.title || 'Playlist importée';
+    const p = getLibrary().playlists.find((x) => x.name === name) ?? createPlaylist(name);
+    addToPlaylist(p.id, ids);
+    reorderPlaylist(p.id, ids);
+    if (res.cover) void savePlaylistImage(p.id, res.cover);
+  }
+  return { added: ids.length, title: `${res.title} (${ids.length} titres)` };
+}
+
+const inFlight = new Map<string, Promise<Track>>();
+/** A listed song is played for the first time: the PC downloads it, then it streams like the others. */
+export function ensureFetched(t: Track): Promise<Track> {
+  if (t.source !== 'lazy') return Promise.resolve(t);
+  let p = inFlight.get(t.id);
+  if (!p) {
+    p = (async () => {
+      const pc = (await findPC({ scan: false })) ?? (await findPC());
+      if (!pc) throw new Error('PC introuvable : allume-le et reste sur le Wi-Fi de la maison');
+      const r = await fetchTimeout(`http://${pc.address}/api/fetch`, 180000, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entry: t.lazy }),
+      });
+      const s = (await r.json()) as { audio: string; art: string | null; duration: number; title: string; artist: string; album: string; error?: string };
+      if (!r.ok) throw new Error(s.error || 'Le PC n\'a pas trouvé ce son');
+      const cur = getLibrary().tracks[t.id] ?? t;
+      const done: Track = { ...cur, source: 'pc', file: s.audio, art: s.art ?? cur.art, duration: s.duration || cur.duration, lazy: undefined };
+      replaceTrack(done);
+      return done;
+    })().finally(() => inFlight.delete(t.id));
+    inFlight.set(t.id, p);
+  }
+  return p;
 }
 
 const prefetched = new Set<string>();

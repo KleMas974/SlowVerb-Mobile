@@ -9,8 +9,8 @@ import { Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import { remember, resolveAudius } from './audius';
 import { importAssets } from './importer';
-import { addPendingLink, addToLibrary, removePendingLink, Track } from './library';
-import { downloadViaPC, findPC, Progress } from './pc';
+import { addPendingLink, addToLibrary, getLibrary, removePendingLink, Track } from './library';
+import { downloadViaPC, findPC, importInstant, Progress } from './pc';
 
 export type LinkResult = { added: number; title: string; queued?: boolean };
 
@@ -41,7 +41,9 @@ async function viaPC(link: string, onProgress?: Progress): Promise<LinkResult> {
     addPendingLink(link);
     return { added: 0, title: '', queued: true };
   }
-  const r = await downloadViaPC(pc, link, onProgress);
+  // Streaming mode: playlists / albums show up at once, each song is fetched when played.
+  const instant = getLibrary().keepOnPhone !== true ? await importInstant(pc, link, onProgress) : null;
+  const r = instant ?? (await downloadViaPC(pc, link, onProgress));
   removePendingLink(link);
   return r;
 }

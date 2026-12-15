@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { engine } from './engine';
 import { finishPlay, getLibrary, recordPlay, Track } from '../lib/library';
 import { artUri, trackUri } from '../lib/importer';
+import { ensureFetched } from '../lib/pc';
 
 export type Repeat = 'off' | 'all' | 'one';
 
@@ -77,13 +78,26 @@ async function loadIndex(i: number, autoplay = true) {
   furthest = 0;
   update({ index: i, error: null });
   try {
-    const ok = await engine.load({ uri: trackUri(t), title: t.title, artist: t.artist, album: t.album, artwork: artUri(t) });
+    // A song listed from an imported playlist: the PC fetches it first (the first time only).
+    if (t.source === 'lazy') engine.showLoading({ uri: '', title: t.title, artist: t.artist, album: t.album, artwork: artUri(t) });
+    const ready = t.source === 'lazy' ? await ensureFetched(t) : t;
+    if (s.queue[s.index] !== id) return; // she skipped to another song meanwhile
+    prefetchNext(i);
+    const ok = await engine.load({ uri: trackUri(ready), title: ready.title, artist: ready.artist, album: ready.album, artwork: artUri(ready) });
     if (ok && autoplay) await engine.play();
   } catch (e) {
+    if (s.queue[s.index] === id) engine.clearLoading();
     const why = String((e as Error)?.message ?? e).slice(0, 90);
     update({ error: `Lecture impossible : ${t.title}${why ? ` (${why})` : ""}` });
     console.warn('load', e);
   }
+}
+
+/** Have the PC fetch the next listed song while this one plays, so it starts right away. */
+function prefetchNext(i: number) {
+  const nextId = s.queue[i + 1];
+  const n = nextId ? getLibrary().tracks[nextId] : null;
+  if (n?.source === 'lazy') ensureFetched(n).catch(() => {});
 }
 
 function shuffled(ids: string[], first?: string) {
