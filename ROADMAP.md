@@ -13,8 +13,15 @@
 - [ ] **Minuteur de sommeil** : la musique baisse doucement puis s'arrête.
 - [ ] **Widget écran d'accueil** : son en cours + pochette (demande du code natif iOS).
 
-### Idées en plus (à valider)
-- Voir la liste des idées proposées dans la conversation du 15/12.
+### Idées en plus (choisies le 15/12)
+- [ ] **Petit mot sur un son** : « Envoyer à… » avec un message, affiché à l'ouverture.
+- [ ] **Playlist commune** : remplie par vous deux, synchronisée par le PC.
+- [ ] **« Notre son du jour »** : un son que vous avez beaucoup écouté tous les deux.
+- [ ] **Récap à deux** : chaque semaine / chaque mois, et un gros récap en fin d'année.
+- [ ] **Fond animé** : la couleur de la pochette ondule derrière le lecteur.
+
+### Déjà fait (arrive avec la prochaine version)
+- [x] Streaming depuis le PC par défaut : rien n'est stocké sur le téléphone.
 
 ## Avant tout
 - [ ] Lecture impossible sur iPhone : attendre le message détaillé (0.5.2 / 0.5.3) et corriger.
