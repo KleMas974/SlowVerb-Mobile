@@ -58,6 +58,33 @@ function useSwipeDown(onClose: () => void) {
   return { dy, handlers: pan.panHandlers, onScroll };
 }
 
+/** Swipe the cover sideways to change song: it follows the finger, flies out, the new one slides in. */
+function useCoverSwipe(width: number) {
+  const dx = useRef(new Animated.Value(0)).current;
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderMove: (_, g) => dx.setValue(g.dx),
+        onPanResponderRelease: (_, g) => {
+          const go = Math.abs(g.dx) > 90 || (Math.abs(g.dx) > 40 && Math.abs(g.vx) > 0.6);
+          if (!go) return Animated.spring(dx, { toValue: 0, useNativeDriver: true, bounciness: 8 }).start();
+          const dir = g.dx < 0 ? -1 : 1;
+          Animated.timing(dx, { toValue: dir * width, duration: 160, useNativeDriver: true }).start(() => {
+            if (dir < 0) next();
+            else previous();
+            dx.setValue(-dir * width * 0.6);
+            Animated.spring(dx, { toValue: 0, useNativeDriver: true, speed: 14, bounciness: 6 }).start();
+          });
+        },
+        onPanResponderTerminate: () => Animated.spring(dx, { toValue: 0, useNativeDriver: true }).start(),
+      }),
+    [dx, width]
+  );
+  return { dx, handlers: pan.panHandlers };
+}
+
 const close = () => router.back();
 
 export default function Player() {
@@ -67,6 +94,7 @@ export default function Player() {
   const { width, height } = useWindowDimensions();
   const land = width > height;
   const swipe = useSwipeDown(close);
+  const coverSwipe = useCoverSwipe(width);
   const fx = useGirly();
   const sleep = useSleep();
   const sleepOn = !!sleep.at || sleep.endOfSong;
@@ -131,7 +159,19 @@ export default function Player() {
         <View style={land ? s.landRow : undefined}>
         <View style={land ? { width: art + 24 } : undefined}>
         <View style={[s.artWrap, { marginTop: land ? 14 : fxOpen ? 16 : 36 }]}>
-          <Animated.View style={{ transform: [{ scale: coverScale }], alignItems: 'center', justifyContent: 'center' }}>
+          <Animated.View
+            {...coverSwipe.handlers}
+            style={{
+              transform: [
+                { translateX: coverSwipe.dx },
+                { scale: coverScale },
+                { rotate: coverSwipe.dx.interpolate({ inputRange: [-width, 0, width], outputRange: ['-8deg', '0deg', '8deg'] }) },
+              ],
+              opacity: coverSwipe.dx.interpolate({ inputRange: [-width, 0, width], outputRange: [0.3, 1, 0.3] }),
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
             {fx.halo && <Halo size={fxOpen && !land ? art * 0.55 : art} color={top} playing={engine.playing} />}
             <FadeIn key={t.id} from={0}>
               <TrackCover track={t} size={fxOpen && !land ? art * 0.55 : art} radius={8} />
