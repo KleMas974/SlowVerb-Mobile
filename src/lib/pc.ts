@@ -173,6 +173,22 @@ export function ensureFetched(t: Track): Promise<Track> {
   return p;
 }
 
+/** Swap a song for another YouTube Music version she picked (the PC fetches it, and remembers the choice). */
+export async function switchVersion(trackId: string, ytId: string): Promise<void> {
+  const t = getLibrary().tracks[trackId];
+  if (!t) return;
+  const pc = (await findPC({ scan: false })) ?? (await findPC());
+  if (!pc) throw new Error('PC introuvable : allume-le et reste sur le Wi-Fi de la maison');
+  const remap = (t.lazy as { key?: string } | undefined)?.key ?? (t.id.startsWith('lz:') ? t.id.slice(3) : undefined);
+  const r = await fetchTimeout(`http://${pc.address}/api/fetch`, 180000, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ entry: { url: `https://music.youtube.com/watch?v=${ytId}` }, remap }),
+  });
+  const s = (await r.json()) as { audio: string; art: string | null; duration: number; error?: string };
+  if (!r.ok) throw new Error(s.error || 'Le PC n\'a pas pu récupérer ce son');
+  replaceTrack({ ...t, source: 'pc', file: s.audio, art: s.art ?? t.art, duration: s.duration || t.duration, lazy: undefined, color: undefined });
+}
+
 const prefetched = new Set<string>();
 /** Ask the PC to start downloading a song in the background (no waiting), so a tap on it later starts at once. */
 export function prefetchOnPC(link: string) {

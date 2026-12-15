@@ -21,14 +21,16 @@ import { deleteTrackFiles } from '../lib/importer';
 import { addToQueue, forgetTrack, playNext } from '../audio/player';
 import { TrackCover } from './Cover';
 import { C, themed } from './theme';
-import { isFromPC, isStreamedFromPC, removeFromPhone } from '../lib/pc';
-import { runPhoneDownload, runSend } from './useImport';
+import { isFromPC, isStreamedFromPC, removeFromPhone, switchVersion } from '../lib/pc';
+import { searchSongs, YtResult } from '../lib/ytsearch';
+import { runPhoneDownload, runSend, toast } from './useImport';
 import { otherPhones, Phone } from '../lib/sync';
 
 type Sheet =
   | { kind: 'track'; trackId: string; playlistId?: string }
   | { kind: 'addTo'; trackIds: string[] }
   | { kind: 'sendTo'; trackIds: string[]; playlist?: string }
+  | { kind: 'version'; trackId: string }
   | { kind: 'prompt'; title: string; initial?: string; placeholder?: string; confirm: string; onSubmit: (v: string) => void }
   | { kind: 'confirm'; title: string; message: string; confirm: string; onConfirm: () => void }
   | null;
@@ -70,6 +72,7 @@ export function Sheets() {
           {sheet?.kind === 'track' && <TrackMenu trackId={sheet.trackId} playlistId={sheet.playlistId} />}
           {sheet?.kind === 'addTo' && <AddTo trackIds={sheet.trackIds} />}
           {sheet?.kind === 'sendTo' && <SendTo trackIds={sheet.trackIds} playlist={sheet.playlist} />}
+          {sheet?.kind === 'version' && <PickVersion trackId={sheet.trackId} />}
           {sheet?.kind === 'prompt' && <Prompt {...sheet} />}
           {sheet?.kind === 'confirm' && <Confirm {...sheet} />}
         </View>
@@ -111,6 +114,7 @@ function TrackMenu({ trackId, playlistId }: { trackId: string; playlistId?: stri
       <Row icon="add-circle-outline" label="Ajouter à une playlist" onPress={() => setSheet({ kind: 'addTo', trackIds: [trackId] })} />
       <Row icon="play-skip-forward-outline" label="Lire ensuite" onPress={() => (playNext(trackId), close())} />
       <Row icon="list-outline" label="Ajouter à la file d'attente" onPress={() => (addToQueue(trackId), close())} />
+      {(t.source === 'pc' || t.source === 'lazy') && <Row icon="swap-horizontal-outline" label="Pas le bon son ? Choisir la bonne version" onPress={() => setSheet({ kind: 'version', trackId })} />}
       {(isFromPC(t) || !isOnline(t)) && <Row icon="paper-plane-outline" label="Envoyer à…" onPress={() => setSheet({ kind: 'sendTo', trackIds: [trackId] })} />}
       {isFromPC(t) &&
         (isStreamedFromPC(t) ? (
@@ -171,6 +175,46 @@ function SendTo({ trackIds, playlist }: { trackIds: string[]; playlist?: string 
       ) : (
         phones.map((p) => <Row key={p.id} icon="phone-portrait-outline" label={p.name} onPress={() => (close(), runSend(p, trackIds, playlist))} />)
       )}
+    </View>
+  );
+}
+
+/** The PC picked the wrong song (live, cover, another artist…): let her choose the right one. */
+function PickVersion({ trackId }: { trackId: string }) {
+  const t = useLibrary().tracks[trackId];
+  const [list, setList] = useState<YtResult[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => {
+    if (!t) return;
+    searchSongs(`${t.artist} ${t.title}`).then(setList, (e) => setError(e instanceof Error ? e.message : String(e)));
+  }, [t?.id]);
+  if (!t) return null;
+  const pick = async (r: YtResult) => {
+    setBusy(r.id);
+    try {
+      await switchVersion(trackId, r.id);
+      close();
+      toast(`Remplacé par : ${r.title} · ${r.artist}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(null);
+    }
+  };
+  return (
+    <View>
+      <Text style={s.sheetTitle}>La bonne version de « {t.title} »</Text>
+      {error ? <Text style={s.hint}>{error}</Text> : !list ? <Text style={s.hint}>Recherche sur YouTube Music…</Text> : null}
+      <ScrollView style={{ maxHeight: 380 }}>
+        {list?.map((r) => (
+          <Row
+            key={r.id}
+            icon={busy === r.id ? 'hourglass-outline' : 'musical-note-outline'}
+            label={`${r.title} · ${r.artist}${r.duration ? '  (' + r.duration + ')' : ''}${busy === r.id ? '  — le PC le récupère…' : ''}`}
+            onPress={() => !busy && pick(r)}
+          />
+        ))}
+      </ScrollView>
     </View>
   );
 }

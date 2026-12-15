@@ -28,6 +28,8 @@
 - [x] Le message d'import ne se mélange plus avec les boutons (fond opaque).
 - [x] Le clavier ne s'ouvre plus tout seul quand on colle un lien.
 - [x] Import instantané des playlists / albums : tout apparaît tout de suite, chaque son est récupéré par le PC à la première écoute (~6 s), le suivant est préparé pendant l'écoute.
+- [x] Meilleure recherche du bon son (titre + artiste + durée, évite live/remix/sped up).
+- [x] « Pas le bon son ? » dans le menu d'un son : choisir la bonne version, le PC s'en souvient.
 
 ## Avant tout
 - [ ] Lecture impossible sur iPhone : attendre le message détaillé (0.5.2 / 0.5.3) et corriger.

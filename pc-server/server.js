@@ -234,17 +234,57 @@ async function resolveApple(url) {
 }
 
 // Find the song on YouTube Music ("songs" tab = official audio, not clips).
+// Find the right song on YouTube Music for a Spotify / Deezer / Apple entry.
+// Score the 'Titres' results on title, artist and length, and avoid live / remix / sped-up
+// versions unless the original is one. Falls back to yt-dlp's search.
+const norm = (x) => (x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/\((feat|ft|with)[^)]*\)|\[(feat|ft|with)[^\]]*\]|\b(feat|ft)\.? .*$/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const words = (x) => new Set(norm(x).split(' ').filter(Boolean));
+const overlap = (a, b) => { const A = words(a), B = words(b); if (!A.size || !B.size) return 0; let n = 0; for (const w of A) if (B.has(w)) n++; return n / Math.max(A.size, B.size); };
+const VERSION_WORDS = /\b(live|remix|mix|sped|speed|slowed|reverb|nightcore|cover|karaoke|instrumental|acoustic|acapella|8d|edit|version|remaster(ed)?)\b/;
+const toSec = (t) => (t || '').split(':').reduce((a, x) => a * 60 + Number(x), 0) || 0;
+const collectKey = (o, key, out = []) => { if (o && typeof o === 'object') { if (o[key]) out.push(o[key]); for (const k in o) collectKey(o[k], key, out); } return out; };
+
+async function ytMusicSongs(q) {
+  const r = await fetch('https://music.youtube.com/youtubei/v1/search?prettyPrint=false', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'User-Agent': UA, Origin: 'https://music.youtube.com' },
+    body: JSON.stringify({ context: { client: { clientName: 'WEB_REMIX', clientVersion: '1.20250101.01.00', hl: 'fr', gl: 'FR' } }, query: q, params: 'EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ==' }),
+  });
+  if (!r.ok) throw new Error('YouTube Music HTTP ' + r.status);
+  const runs = (col) => col?.musicResponsiveListItemFlexColumnRenderer?.text?.runs ?? [];
+  return collectKey(await r.json(), 'musicResponsiveListItemRenderer').map((it) => {
+    const t = runs(it.flexColumns?.[0]);
+    const id = it.playlistItemData?.videoId || t[0]?.navigationEndpoint?.watchEndpoint?.videoId;
+    const m = runs(it.flexColumns?.[1]).map((x) => x.text).join('').split(' • ');
+    return id && { id, title: t.map((x) => x.text).join(''), artist: m[0] || '', duration: toSec(m[m.length - 1]) };
+  }).filter(Boolean).slice(0, 10);
+}
+
+function scoreMatch(meta, c) {
+  const artist = (meta.artist || '').split(',')[0];
+  const art = Math.max(overlap(artist, c.artist), norm(c.artist).includes(norm(artist)) && norm(artist) ? 1 : 0);
+  let sc = overlap(meta.title, c.title) * 3 + art * 2;
+  if (!art) sc -= 4; // another artist = another song, whatever its length
+  if (overlap(meta.title, c.title) < 0.5) sc -= 4; // another title = another song
+  const want = Number(meta.duration) || 0;
+  if (want && c.duration) { const d = Math.abs(c.duration - want); sc += d <= 3 ? 2 : d <= 8 ? 1 : d <= 20 ? 0 : -2; }
+  const vo = norm(meta.title).match(VERSION_WORDS)?.[0], vc = norm(c.title).match(VERSION_WORDS)?.[0];
+  if (vc && vc !== vo) sc -= 2.5; // a live / remix / sped-up version the original isn't
+  return sc;
+}
+
 async function searchYouTubeMusic(meta) {
   const artist = (meta.artist || '').split(',')[0].trim();
   const q = `${artist} ${meta.title}`.trim();
+  try {
+    const list = await ytMusicSongs(q);
+    const best = list.map((c) => ({ c, s: scoreMatch(meta, c) })).sort((a, b) => b.s - a.s)[0];
+    if (best && best.s >= 2) return best.c.id;
+  } catch (e) { console.log('  recherche YT Music:', e.message); }
   const out = await run(YTDLP, [...YT_BASE, '-J', '--flat-playlist', '--playlist-items', '1-5',
     '--', `https://music.youtube.com/search?q=${encodeURIComponent(q)}#songs`]);
-  const j = JSON.parse(out);
-  const hits = (j.entries || []).filter((e) => e && e.id);
-  // Same length as on Spotify/Deezer (±4 s) = the studio version, not a live / remix / sped-up one.
-  const want = Number(meta.duration) || 0;
-  const close = want ? hits.filter((e) => e.duration && Math.abs(e.duration - want) <= 4).sort((x, y) => Math.abs(x.duration - want) - Math.abs(y.duration - want)) : [];
-  const hit = close.find((e) => hits.indexOf(e) < 3) || hits[0];
+  const hit = (JSON.parse(out).entries || []).find((e) => e && e.id);
   if (!hit) throw new Error(`Introuvable : ${q}`);
   return hit.id;
 }
@@ -507,9 +547,15 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, r);
     }
     if (u.pathname === '/api/fetch' && req.method === 'POST') {
-      const { entry } = await readBody(req);
+      const { entry, remap } = await readBody(req);
       if (!entry || (typeof entry.url !== 'string' && !entry.meta)) return send(res, 400, { error: 'Son inconnu' });
-      try { return send(res, 200, songForPhone(await fetchOne(entry))); } catch (e) { return send(res, 502, { error: e.message }); }
+      try {
+        const song = await fetchOne(entry);
+        // She picked the right version by hand: use it from now on for this Spotify/Deezer song too.
+        const id = entry.url && ytIdOf(entry.url);
+        if (typeof remap === 'string' && remap && id && index.songs[id]) { index.keys[remap] = id; saveIndex(); }
+        return send(res, 200, songForPhone(song));
+      } catch (e) { return send(res, 502, { error: e.message }); }
     }
     if (u.pathname === '/api/jobs' && req.method === 'POST') {
       const { url } = await readBody(req);

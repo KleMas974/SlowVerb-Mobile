@@ -2,7 +2,7 @@
   "expo": {
     "name": "MariRiRi",
     "slug": "slowverb-mobile",
-    "version": "0.5.5",
+    "version": "0.5.6",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
