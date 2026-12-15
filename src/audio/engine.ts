@@ -27,6 +27,8 @@ class SlowVerbEngine {
   // Each source plays through its own gain "gate" that we close ourselves on stop,
   // so pause always silences it even if the source ignores stop() (web time-stretch).
   private gate: GainNode | null = null;
+  private appliedRate = NaN;
+  private appliedDetune = NaN;
   private sourceCorrected = false;
   private correctionFailed = false;
   private n!: {
@@ -255,9 +257,17 @@ class SlowVerbEngine {
     // Time-stretch mode: playbackRate = tempo and detune = pitch, independently.
     // Without "keep voice" the pitch still follows the speed, plus the Tonalité shift.
     const rate = speed;
-    const detune = this.sourceCorrected ? (keepVoice ? 0 : 1200 * Math.log2(speed)) + pitch * 100 : 0;
-    setParam(this.ctx, src.playbackRate, rate, force);
-    setParam(this.ctx, src.detune, detune, force);
+    // The time-stretch engine accepts ±12 semitones.
+    const detune = this.sourceCorrected ? Math.max(-1200, Math.min(1200, (keepVoice ? 0 : 1200 * Math.log2(speed)) + pitch * 100)) : 0;
+    // Only touch the source when tempo/pitch really change: reverb, bass… sliders also land here,
+    // and flooding the time-stretch engine with automation made it glitch.
+    if (!force && rate === this.appliedRate && detune === this.appliedDetune) return;
+    this.appliedRate = rate;
+    this.appliedDetune = detune;
+    // Time-stretched sources take plain values (their smoothing is built in).
+    const hard = force || this.sourceCorrected;
+    setParam(this.ctx, src.playbackRate, rate, hard);
+    setParam(this.ctx, src.detune, detune, hard);
   }
 
   private applyFx(force: boolean) {
