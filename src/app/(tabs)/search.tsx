@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { getLibrary, groupBy, resolveCollection, useLibrary } from '../../lib/library';
+import { getLibrary, groupBy, rememberTracks, resolveCollection, UNKNOWN_ALBUM, UNKNOWN_ARTIST, useLibrary } from '../../lib/library';
 import { playList, usePlayer, currentTrack } from '../../audio/player';
 import { linkFor, searchArtists, searchSongs, searchVideos, YtArtist, YtResult } from '../../lib/ytsearch';
 import { CollectionCover } from '../../ui/Cover';
@@ -23,6 +23,7 @@ const open = (id: string) => router.push(`/collection/${encodeURIComponent(id)}`
 type Item = { type: 'header'; label: string } | { type: 'track'; id: string } | { type: 'col'; id: string } | { type: 'yt'; r: YtResult } | { type: 'link' } | { type: 'artist'; a: YtArtist };
 
 const libId = (r: YtResult) => `pc:${r.id}`;
+const toSeconds = (d: string) => (d || '').split(':').reduce((a, x) => a * 60 + (Number(x) || 0), 0);
 
 export default function Search() {
   const lib = useLibrary();
@@ -89,14 +90,18 @@ export default function Search() {
     };
   }, [q]);
 
-  // Tap: already in her library → play; else download it (PC) then play.
-  const pick = async (r: YtResult) => {
+  // Tap: play it right away. The PC fetches the song (first time only) and the phone streams it:
+  // nothing is downloaded on the iPhone and it isn't added to the library (⋯ → Ajouter… for that).
+  const pick = (r: YtResult) => {
     if (getLibrary().tracks[libId(r)]) return playList([libId(r)], 0);
-    if (imp.busy) return;
-    setAdding(r.id);
-    await runLinkImport(linkFor(r));
-    setAdding(null);
-    if (getLibrary().tracks[libId(r)]) playList([libId(r)], 0);
+    const link = linkFor(r);
+    const id = `lz:${link}`;
+    if (!getLibrary().tracks[id]) {
+      rememberTracks([
+        { id, title: r.title, artist: r.artist || UNKNOWN_ARTIST, album: r.album || UNKNOWN_ALBUM, duration: toSeconds(r.duration), file: '', art: r.thumb, addedAt: Date.now(), source: 'lazy', lazy: { url: link } },
+      ]);
+    }
+    playList([id], 0);
   };
 
   const allItems = useMemo<Item[]>(() => {
